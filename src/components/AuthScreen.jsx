@@ -65,6 +65,7 @@ export default function AuthScreen({ recovery = false, onRecoveryComplete }) {
       {mode === 'recovery' && <label>Confirm new password<input type="password" minLength="8" autoComplete="new-password" required value={form.confirmPassword} onChange={(e)=>setForm({...form,confirmPassword:e.target.value})}/></label>}
       <button className="primary-button" disabled={busy}>{busy ? 'Please wait…' : buttonText}</button>
     </form>
+    <a href="/?tutorial=1" target="_blank" rel="noopener noreferrer" className="text-button">Help &amp; Tutorials — learn before signing in</a>
     {message && <div className="info-message">{message}</div>}
     {mode === 'signin' && <button className="text-button" onClick={()=>{setMode('forgot');setMessage('')}}>Forgot your password?</button>}
     {mode !== 'recovery' && <button className="text-button" onClick={()=>{setMode(mode === 'signup' ? 'signin' : 'signup');setMessage('')}}>{mode === 'signup' ? 'Already have an account? Sign in' : 'Need an account? Create one'}</button>}

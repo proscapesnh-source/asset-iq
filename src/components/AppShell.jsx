@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import InstallApp from './InstallApp'
 import PhotoSaveViewer from './PhotoSaveViewer'
-import { allowedViews, workspaceLabel } from '../lib/roles'
+import { allowedViews, workspaceLabel, workspaceForRole } from '../lib/roles'
 
 export default function AppShell({ organizationName, userEmail, role, active, onNavigate, onSignOut, assistant, assistantOpen = false, onToggleAssistant, children }) {
   const [online, setOnline] = useState(navigator.onLine)
@@ -33,6 +33,7 @@ export default function AppShell({ organizationName, userEmail, role, active, on
     ['integrations', '⇄', 'Integrations'],
     ['projects', '▤', 'Projects'],
   ]
+  const tutorialUrl = '/?tutorial=1&role=' + workspaceForRole(role)
   const allowed = allowedViews(role)
   const items = allItems.filter(([id]) => allowed.includes(id))
   // Keep the technician's daily job and clock actions visible without opening More.
@@ -52,6 +53,7 @@ export default function AppShell({ organizationName, userEmail, role, active, on
         <div className="side-brand"><span>PS</span><div><strong>PolyShield</strong><small>Asset IQ</small></div></div>
         <nav>
           {items.map(([id, icon, label]) => <button key={id} className={active === id ? 'nav-button active' : 'nav-button'} onClick={() => onNav(id)}><span>{icon}</span>{label}</button>)}
+          <a className="nav-button" href={tutorialUrl} target="_blank" rel="noopener noreferrer"><span>?</span>Help &amp; Tutorials</a>
         </nav>
         <div className="side-footer">
           <span className="workspace-pill">{workspaceLabel(role)}</span>
@@ -67,6 +69,7 @@ export default function AppShell({ organizationName, userEmail, role, active, on
           <div className="side-brand"><span>PS</span><div><strong>PolyShield</strong><small>{workspaceLabel(role)}</small></div></div>
           <div className="mobile-header-actions">
             <span className={online ? "network-dot online" : "network-dot offline"} title={online ? "Online" : "Offline"}></span>
+            <a className="text-button" href={tutorialUrl} target="_blank" rel="noopener noreferrer" aria-label="Help and tutorials">Help</a>
             <InstallApp />
             <button className="text-button" onClick={onSignOut}>Sign out</button>
           </div>
