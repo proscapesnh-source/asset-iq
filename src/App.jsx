@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import CustomerTutorial from './components/CustomerTutorial'
 import AuthScreen from './components/AuthScreen'
 import OrganizationInvitation from './components/OrganizationInvitation'
 import AppShell from './components/AppShell'
@@ -28,6 +29,11 @@ import { queueInspection, syncQueuedInspections } from './lib/offlineInspections
 import { canAccessView, capabilitiesForRole } from './lib/roles'
 
 export default function App() {
+  if (new URLSearchParams(window.location.search).get('tutorial') === '1') return <CustomerTutorial />
+  return <AuthenticatedApp />
+}
+
+function AuthenticatedApp() {
   const [session, setSession] = useState(undefined)
   const [inviteToken,setInviteToken]=useState(new URLSearchParams(window.location.search).get('invite'))
   const [awaitingInvitationApproval,setAwaitingInvitationApproval]=useState(false)
