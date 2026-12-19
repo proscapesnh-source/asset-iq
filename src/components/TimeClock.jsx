@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import {ledger,span,reminderStage,weekly,enqueue,flush} from '../lib/shiftLedger'
+import { useEffect, useState, useRef } from 'react'
 import { supabase } from '../lib/supabase'
 
 const getGPS = () => new Promise(resolve => {
@@ -15,7 +16,59 @@ const managers = ['owner','admin','manager','supervisor']
 const fmt = value => value ? new Date(value).toLocaleString() : 'Active'
 const hours = row => ((new Date(row.clock_out_at || Date.now()) - new Date(row.clock_in_at))/3600000).toFixed(2)
 
-export default function TimeClock({ organizationId, role, sites=[], defaultSiteId='', compact=false }) {
+export default function TimeClock(props) {
+ return <Clock key={props.organizationId+':'+props.role} {...props}/>
+}
+function Clock({ organizationId, role, sites=[], defaultSiteId='', compact=false }) {
+ const [uid,setUid]=useState('')
+ const [claims,setClaims]=useState([])
+ const [pending,setPending]=useState([])
+ const generation=useRef(0)
+ const queueKey='punch:'+organizationId+':'+uid
+ useEffect(()=>{
+  if(!uid)return
+  let live=true
+  const read=()=>{if(live)setPending(JSON.parse(localStorage.getItem(queueKey)||'[]'))}
+  const sync=async()=>{
+   try{
+    read()
+    if(!navigator.onLine)return
+    await flush(localStorage,queueKey,async event=>{
+     const {error}=await supabase.rpc('submit_offline',{p_org:organizationId,p_user:uid,p_event:event})
+     if(error)throw error
+    })
+    read()
+    const {data,error}=await supabase.from('offline_punches').select('*').eq('organization_id',organizationId).is('reviewed_at',null).order('device_at')
+    if(error)throw error
+    if(live)setClaims(data)
+   }catch(e){if(live)setError('Check pending punches before payroll. '+e.message)}
+  }
+  sync()
+  window.addEventListener('online',sync)
+  window.addEventListener('focus',sync)
+  return ()=>{live=false;window.removeEventListener('online',sync);window.removeEventListener('focus',sync)}
+ },[queueKey,organizationId,uid])
+ const [settings,setSettings]=useState({first_min:720,second_min:750,limit_min:840})
+ const [defer,setDefer]=useState(0)
+ const configure=async enable=>{
+  try{
+   if(!navigator.serviceWorker||!window.PushManager)throw Error('Install the app on your Home Screen and enable notifications.')
+   const key=import.meta.env.VITE_VAPID_PUBLIC_KEY
+   if(enable&&!key)throw Error('Push service is not configured.')
+   if(enable&&await Notification.requestPermission()!=='granted')throw Error('Notifications disabled. Clocking still works.')
+   const worker=await navigator.serviceWorker.ready
+   let sub=await worker.pushManager.getSubscription()
+   if(enable){
+    if(!sub)sub=await worker.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key})
+    const {error}=await supabase.from('shift_devices').upsert({organization_id:organizationId,user_id:uid,endpoint:sub.endpoint,keys:sub.toJSON().keys})
+    if(error)throw error
+   }else if(sub){
+    const {error}=await supabase.from('shift_devices').delete().eq('organization_id',organizationId).eq('user_id',uid).eq('endpoint',sub.endpoint)
+    if(error)throw error
+   }
+   setMessage(enable?'Subscribed. Delivery and sound depend on the phone and server setup.':'Reminders disabled for this organization on this phone.')
+  }catch(e){setError(e.message)}
+ }
  const manager = managers.includes(role)
  const [rows,setRows] = useState([])
  const [site,setSite] = useState(defaultSiteId)
@@ -42,7 +95,10 @@ export default function TimeClock({ organizationId, role, sites=[], defaultSiteI
  const localInput = value => {if(!value)return '';const d=new Date(value);const p=n=>String(n).padStart(2,'0');return [d.getFullYear(),'-',p(d.getMonth()+1),'-',p(d.getDate()),'T',p(d.getHours()),':',p(d.getMinutes())].join('')}
  const openCorrection = r => {setEditing(r.id);setEditForm({start:localInput(r.clock_in_at),end:localInput(r.clock_out_at),reason:'',site:r.site_id||'',type:r.work_type})}
  const saveCorrection = async r => {setBusy(true);setError('');setMessage('')
-  try {if(!editForm.start||editForm.reason.trim().length<5)throw new Error('Enter a start time and reason (at least 5 characters).')
+  try {if(!editForm.start||editForm.reason.trim().length<5)throw new Error('Enter a start time and reason (at least 5 characters).') 
+   const start=Date.parse(editForm.start),end=editForm.end?Date.parse(editForm.end):null
+   if(!Number.isFinite(start)||start>Date.now()||(end!==null&&(!(end>start)||end>Date.now()))||(!end&&r.clock_out_at))throw Error('Check the start and end times.')
+   if(!window.confirm('Change '+(r.clock_out_at?hours(r)+' hours':'open shift')+' to '+(end?((end-start)/3600000).toFixed(2)+' hours':'open shift')+'? Recorded punches will be retained.'))return
    const {error:e}=await supabase.rpc('correct_technician_time',{p_org:organizationId,p_entry:r.id,p_clock_in:new Date(editForm.start).toISOString(),p_clock_out:editForm.end?new Date(editForm.end).toISOString():null,p_reason:editForm.reason,p_site:editForm.site||null,p_work_type:editForm.type})
    if(e)throw e;setEditing(null);await load();setMessage('Supervisor correction saved with audit history.')
   }catch(e){setError(e.message)}finally{setBusy(false)}
@@ -50,16 +106,24 @@ export default function TimeClock({ organizationId, role, sites=[], defaultSiteI
  const playTone = () => {try{const C=window.AudioContext||window.webkitAudioContext;if(!C)return;const ctx=new C();const osc=ctx.createOscillator();const gain=ctx.createGain();osc.frequency.value=880;gain.gain.value=0.18;osc.connect(gain);gain.connect(ctx.destination);osc.start();osc.stop(ctx.currentTime+0.45);osc.onended=()=>ctx.close()}catch{}}
 
  const load = async () => {
-  const [{data:records,error:readError},{data:auth}] = await Promise.all([
-   supabase.rpc('list_technician_timesheet_gps',{p_org:organizationId,p_days:days}),
+  const request=++generation.current
+  const [{data:history,error:readError},{data:auth}] = await Promise.all([
+   supabase.rpc('shift_history',{p_org:organizationId,p_days:days}),
    supabase.auth.getUser()
   ])
   if(readError) throw readError
-  const {data:edits,error:correctionError}=await supabase.rpc('list_time_clock_corrections',{p_org:organizationId,p_days:days})
-  if(correctionError) throw correctionError
-  const byId=new Map((edits||[]).map(c=>[c.entry_id,c]))
-  setCorrections(edits||[])
-  setRows((records||[]).map(r=>{const c=byId.get(r.id);return c?{...r,clock_in_at:c.corrected_clock_in_at,clock_out_at:c.corrected_clock_out_at,site_id:c.corrected_site_id,work_type:c.corrected_work_type,correction_reason:c.reason,corrected_at:c.corrected_at}:r}))
+  const {data:limits,error:limitError}=await supabase.from('shift_settings').select('first_min,second_min,limit_min').eq('organization_id',organizationId).maybeSingle()
+  if(request!==generation.current)return
+  if(limitError)throw limitError
+  if(limits)setSettings(limits)
+  if(!auth?.user)throw Error('Please sign in again.')
+  setUid(auth.user.id)
+  setCorrections(history.edits)
+  setRows(ledger(history.records,history.edits))
+
+
+
+
 
   setEmail(auth?.user?.email || '')
  }
@@ -68,22 +132,31 @@ export default function TimeClock({ organizationId, role, sites=[], defaultSiteI
   refresh();const onFocus=()=>refresh();window.addEventListener('focus',onFocus)
   return ()=>{active=false;window.removeEventListener('focus',onFocus)}
  },[organizationId,days])
- const own=rows.filter(r=>r.technician_email?.toLowerCase()===email.toLowerCase())
+ const own=rows.filter(r=>uid&&r.technician_id===uid)
+ const lastClaim=pending.at(-1)||claims.filter(c=>c.technician_id===uid).at(-1)
+ const nextAction=lastClaim?(lastClaim.action==='in'?'out':'in'):own.some(r=>!r.clock_out_at)?'out':'in'
  const active=own.find(r=>!r.clock_out_at)
  const activeElapsed=active?(now-new Date(active.clock_in_at).getTime())/3600000:0
- const reminderLevel=activeElapsed>=14?'Supervisor review required (14+ hours)':activeElapsed>=12.5?'Second clock-out reminder (12.5 hours)':activeElapsed>=12?'12-hour shift reached — clock out or confirm you are still working':''
- useEffect(()=>{if(!active||activeElapsed<12||!soundEnabled)return
-   const threshold=activeElapsed>=14?'14':activeElapsed>=12.5?'12.5':'12'
+ const threshold=reminderStage(activeElapsed*60,settings,now<defer)
+ const reminderLevel=['','Clock out or confirm you are still working','Second clock-out reminder','Supervisor review required'][threshold]
+ useEffect(()=>{if(!active||!threshold||!soundEnabled)return
    const key=active.id+':'+threshold
    if(alerted===key)return
    setAlerted(key);playTone()
-   if('Notification' in window && Notification.permission==='granted'&&document.visibilityState==='visible')new Notification('PolyShield: Clock-out reminder',{body:'You have been clocked in for '+threshold+' hours. Clock out if your shift has ended.'})
- },[active?.id,activeElapsed>=12,activeElapsed>=12.5,activeElapsed>=14,soundEnabled,alerted])
+
+ },[active?.id,threshold,soundEnabled,alerted])
 
  const change=async(action)=>{
   setBusy(true);setError('');setMessage('')
   try {
-   if(!navigator.onLine) throw new Error('An internet connection is required to clock in or out.')
+   if(!navigator.onLine||lastClaim){
+    const event={id:crypto.randomUUID(),action,at:new Date().toISOString(),site:site||active?.site_id||null,type:active?.work_type||type}
+    enqueue(localStorage,queueKey,event)
+    setPending(JSON.parse(localStorage.getItem(queueKey)))
+    setMessage('Saved on device for review. Notes and GPS are excluded. Server hours have not changed.')
+    if(navigator.onLine)window.dispatchEvent(new Event('online'))
+    return
+   }
    const gps=await getGPS()
    setGpsNotice(gps.notice)
    const {notice,...coords}=gps
@@ -93,7 +166,7 @@ export default function TimeClock({ organizationId, role, sites=[], defaultSiteI
    setNote('');await load();setMessage(action==='in'?'Clock-in saved.':'Clock-out saved.')
   }catch(e){setError(e.message)}finally{setBusy(false)}
  }
- const visibleRows=(tab==='crew'&&manager?rows:own).filter(r=>(tab!=='crew'||!person||r.technician_email===person)&&(status==='all'||(status==='open'?!r.clock_out_at:status==='corrected'?!!r.correction_reason:!!r.clock_out_at))).sort((a,b)=>new Date(b.clock_in_at)-new Date(a.clock_in_at))
+ const visibleRows=(tab==='crew'&&manager?rows:own).filter(r=>(tab!=='crew'||!person||r.technician_email===person)&&(status==='all'||(status==='overdue'?(!r.clock_out_at&&now-Date.parse(r.clock_in_at)>=settings.limit_min*60000):status==='open'?!r.clock_out_at:status==='corrected'?!!r.correction_reason:!!r.clock_out_at))).sort((a,b)=>new Date(b.clock_in_at)-new Date(a.clock_in_at))
  const completed=visibleRows.filter(r=>r.clock_out_at).reduce((sum,r)=>sum+Math.max(0,(new Date(r.clock_out_at)-new Date(r.clock_in_at))/3600000),0)
  const totals=new Map()
  rows.filter(r=>r.clock_out_at).forEach(r=>totals.set(r.technician_email,(totals.get(r.technician_email)||0)+(+hours(r))))
@@ -104,8 +177,8 @@ export default function TimeClock({ organizationId, role, sites=[], defaultSiteI
   const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
  }
  const exportCsv=()=>csvDownload('polyshield-timesheet-sheets.csv',
-  ['Technician','Site','Type','Clock in','Clock out','Hours','Note','Correction reason','Corrected at','In latitude','In longitude','In GPS accuracy m','Out latitude','Out longitude','Out GPS accuracy m'],
-  rows.map(r=>[r.technician_email,sites.find(s=>s.id===r.site_id)?.name||'',r.work_type,r.clock_in_at,r.clock_out_at||'',r.clock_out_at?hours(r):'',r.note||'',r.correction_reason||'',r.corrected_at||'',r.clock_in_lat??'',r.clock_in_lon??'',r.clock_in_accuracy_m??'',r.clock_out_lat??'',r.clock_out_lon??'',r.clock_out_accuracy_m??'']))
+  ['Technician','Site','Type','Recorded in','Recorded out','Recorded hours','Reviewed in','Reviewed out','Hours pending approval','Note','Correction reason','Corrected at','In latitude','In longitude','In GPS accuracy m','Out latitude','Out longitude','Out GPS accuracy m'],
+  rows.map(r=>[r.technician_email,sites.find(s=>s.id===r.site_id)?.name||'',r.work_type,r.raw.clock_in_at,r.raw.clock_out_at,span(r.raw)?.toFixed(2),r.clock_in_at,r.clock_out_at||'',r.clock_out_at?hours(r):'',r.note||'',r.correction_reason||'',r.corrected_at||'',r.clock_in_lat??'',r.clock_in_lon??'',r.clock_in_accuracy_m??'',r.clock_out_lat??'',r.clock_out_lon??'',r.clock_out_accuracy_m??'']))
  const syncSheets=async()=>{
   setBusy(true);setError('');setMessage('')
   try {
@@ -120,26 +193,54 @@ export default function TimeClock({ organizationId, role, sites=[], defaultSiteI
  const exportWeeklyPayroll=()=>{
   const start=new Date();start.setHours(0,0,0,0);start.setDate(start.getDate()-((start.getDay()+6)%7)-7)
   const end=new Date(start);end.setDate(end.getDate()+7)
-  const weekly=rows.filter(r=>new Date(r.clock_in_at)<end&&new Date(r.clock_out_at||Date.now())>=start)
-  const grouped=new Map()
-  for(const r of weekly){const key=[r.technician_email,r.site_id||'',r.work_type].join('|');if(!grouped.has(key))grouped.set(key,{email:r.technician_email,site:sites.find(s=>s.id===r.site_id)?.name||'',type:r.work_type,hours:0,shifts:0,open:0,adjusted:0})
-   const g=grouped.get(key);g.shifts++;
-   if(!r.clock_out_at){g.open++;continue}
-   const begin=Math.max(new Date(r.clock_in_at).getTime(),start.getTime());const finish=Math.min(new Date(r.clock_out_at).getTime(),end.getTime());g.hours+=Math.max(0,finish-begin)/3600000;if(r.correction_reason)g.adjusted++
-  }
-  csvDownload('polyshield-payroll-week-'+start.toISOString().slice(0,10)+'.csv',
-   ['Week start (local)','Week end exclusive (local)','Technician','Site','Type','Completed hours','Shifts','Open shifts (review)','Corrected shifts (review)','Status'],
-   Array.from(grouped.values()).map(g=>[start.toLocaleDateString(),end.toLocaleDateString(),g.email,g.site,g.type,g.hours.toFixed(2),g.shifts,g.open,g.adjusted,g.open?'REVIEW OPEN SHIFT':'REVIEW BEFORE PAYROLL']))
+  csvDownload('shift-review.csv',
+   ['Start local','End exclusive','Technician','Site','Type','Recorded hours','Hours pending approval','Recorded open','Review open','Edited shifts'],
+   weekly(rows,start,end).map(g=>[start.toLocaleDateString(),end.toLocaleDateString(),g.email,sites.find(s=>s.id===g.site)?.name||g.site||'',g.type,g.recorded.toFixed(2),g.review.toFixed(2),g.rawOpen,g.open,g.changes.size]))
+
+
+
+
+
+
+
+
+
  }
 
  return <div className="page-stack">
   {!compact && <div className="page-heading"><div><p className="eyebrow">Workforce time tracking</p><h1>Time &amp; attendance</h1><p>Manage your shifts and review recorded hours.</p></div></div>}
-  {error&&<p className="error-message" role="alert">{error}</p>}{message&&<p role="status">{message}</p>}
+  {error&&<p className="error-message" role="alert">{error}</p>}{message&&<p role="status">{message}</p>} 
+  {manager&&rows.some(r=>!r.clock_out_at&&now-Date.parse(r.clock_in_at)>=settings.limit_min*60000)&&<p role="alert">Overdue shifts · review Crew &amp; payroll</p>}
+  {pending.length>0&&<p role="alert">{pending.length} punch(es) on this device awaiting sync. Keep this browser data.</p>}
+  {claims.length>0&&<details open><summary>Offline punches awaiting supervisor review · excluded from totals</summary>{claims.map(c=><p key={c.id}>{rows.find(r=>r.technician_id===c.technician_id)?.technician_email||c.technician_id} · {c.action} · {fmt(c.device_at)} {manager&&uid!==c.technician_id&&<button type="button" onClick={async()=>{
+ const reason=window.prompt('Record how this was reconciled. This does not create or edit paid hours.')
+ if(!reason)return
+ const {error}=await supabase.rpc('review_offline',{p_id:c.id,p_reason:reason})
+ if(error)setError(error.message)
+ else window.dispatchEvent(new Event('online'))
+}}>Mark reconciled</button>}</p>)}</details>}
   {!compact&&<nav aria-label="Time tracking views" style={{display:'flex',gap:8,flexWrap:'wrap'}}>{[['card','Time card'],['logs','My logs'],...(manager?[['crew','Crew & payroll']]:[])].map(([id,label])=><button key={id} type="button" aria-pressed={tab===id} className={tab===id?'primary-button':'secondary-button'} onClick={()=>{setTab(id);setStatus('all');setExpanded(null);setEditing(null)}}>{label}</button>)}</nav>}
   {(compact||tab==='card')&&<section className="panel">
    <p className="eyebrow">{active?'● On shift':'Off shift'}</p>
    {active&&<div style={{fontSize:'2.5rem',fontWeight:700,fontVariantNumeric:'tabular-nums'}}>{String(Math.floor(Math.max(0,activeElapsed))).padStart(2,'0')}:{String(Math.floor(Math.max(0,activeElapsed)*60)%60).padStart(2,'0')}</div>}
    <h2>{active?'You are clocked in':'Start your shift'}</h2>
+   <details><summary>Shift alerts and phone permissions</summary>
+    <p>Install the app and allow notifications. Silent mode and Focus may mute alerts.</p>
+    <button type="button" disabled={!uid} onClick={()=>configure(true)}>Enable phone reminders</button>
+    <button type="button" disabled={!uid} onClick={()=>configure(false)}>Disable reminders</button>
+    {['owner','admin'].includes(role)&&<form key={JSON.stringify(settings)} onSubmit={async e=>{
+     e.preventDefault()
+     const values=Object.fromEntries([...new FormData(e.currentTarget)].map(([k,v])=>[k,Number(v)]))
+     const {error}=await supabase.from('shift_settings').upsert({...values,organization_id:organizationId})
+     if(error)setError(error.message)
+     else setSettings(values)
+    }}>{Object.entries(settings).map(([k,v])=><label key={k}>{k.replace('_min',' reminder (minutes)')}<input name={k} required type="number" min="1" defaultValue={v}/></label>)}<button>Save shift limits</button></form>}
+   </details>
+   {threshold>0&&threshold<3&&active&&<button type="button" onClick={async()=>{
+    const {error}=await supabase.from('shift_confirmations').insert({entry_id:active.id})
+    if(error)setError(error.message)
+    else {setDefer(Date.now()+1800000);setMessage('Confirmed for 30 minutes. Hours unchanged.')}
+   }}>Still working</button>}
    {active&&reminderLevel&&<p role="alert" className="error-message"><strong>{reminderLevel}</strong>. If your shift has ended, clock out now. The audible in-app tone works only while PolyShield is open.</p>}
    {active&&<button type="button" className="secondary-button" onClick={()=>{setSoundEnabled(true);playTone();if('Notification' in window&&Notification.permission==='default')Notification.requestPermission()}}>{soundEnabled?'Sound reminders enabled while app is open':'Enable and test reminder tone'}</button>}
    {active?<p><strong>Started:</strong> {fmt(active.clock_in_at)} · {active.work_type} · {hours(active)} hours elapsed</p>:<>
@@ -147,17 +248,17 @@ export default function TimeClock({ organizationId, role, sites=[], defaultSiteI
     <label>Job site <select value={site} onChange={e=>setSite(e.target.value)}><option value="">No site selected</option>{sites.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
    </>}
    <label>Notes (optional)<textarea maxLength={500} rows={2} value={note} onChange={e=>setNote(e.target.value)} /></label>
-   <button className="primary-button" type="button" style={{width:'100%',minHeight:54,marginTop:12}} disabled={busy||!email} onClick={()=>change(active?'out':'in')}>{busy?'Saving…':active?'Clock out':'Clock in'}</button>
+   <button className="primary-button" type="button" style={{width:'100%',minHeight:54,marginTop:12}} disabled={busy||!email} onClick={()=>change(nextAction)}>{busy?'Saving…':lastClaim?'Record clock '+nextAction+' for review':active?'Clock out':'Clock in'}</button>
    <details><summary>How location is used</summary><p className="muted">On each clock-in/out, your device requests your location once. No continuous tracking. You can deny permission; your hours will still be saved, with no GPS coordinates. Phone location can be inaccurate or spoofed and is not proof of presence.</p></details>
    {gpsNotice&&<p role="status" className="muted">{gpsNotice}</p>}
   </section>}
   {!compact && tab!=='card' && <section className="panel">
-   <div className="section-header"><div><h2>{tab==='crew'?'Crew & payroll':'My time logs'}</h2><p className="muted">Hours shown are elapsed hours; breaks and payroll approval are not automated.</p></div><div style={{display:'flex',gap:8,flexWrap:'wrap'}}><label>Period <select value={days} onChange={e=>setDays(+e.target.value)}><option value={7}>7 days</option><option value={14}>14 days</option><option value={30}>30 days</option><option value={90}>90 days</option></select></label>{manager&&tab==='crew'&&<><button type="button" className="secondary-button" onClick={exportCsv}>Export for Google Sheets (CSV)</button><button type="button" className="secondary-button" disabled={days<14} onClick={exportWeeklyPayroll}>Last week payroll CSV</button><button type="button" className="secondary-button" disabled={busy} onClick={syncSheets}>Send last week to Google Sheets</button></>}</div></div>
+   <div className="section-header"><div><h2>{tab==='crew'?'Crew & payroll':'My time logs'}</h2><p className="muted">Hours shown are elapsed hours; breaks and payroll approval are not automated.</p></div><div style={{display:'flex',gap:8,flexWrap:'wrap'}}><label>Period <select value={days} onChange={e=>setDays(+e.target.value)}><option value={7}>7 days</option><option value={14}>14 days</option><option value={30}>30 days</option><option value={90}>90 days</option></select></label>{manager&&tab==='crew'&&<><button type="button" className="secondary-button" onClick={exportCsv}>Export for Google Sheets (CSV)</button><button type="button" className="secondary-button" disabled={days<14||!!claims.length||!!pending.length} onClick={exportWeeklyPayroll}>Last week payroll CSV</button><button type="button" className="secondary-button" disabled={busy||!!claims.length||!!pending.length} onClick={syncSheets}>Send last week to Google Sheets</button></>}</div></div>
    <div style={{display:'flex',gap:12,flexWrap:'wrap',margin:'12px 0'}}><div><small>Completed hours</small><h2>{completed.toFixed(2)}</h2></div><div><small>Open shifts</small><h2>{visibleRows.filter(r=>!r.clock_out_at).length}</h2></div><div><small>Entries</small><h2>{visibleRows.length}</h2></div></div>
-   <div style={{display:'grid',gap:8,marginBottom:12}}>{tab==='crew'&&manager&&<label>Technician <select value={person} onChange={e=>setPerson(e.target.value)}><option value="">All technicians</option>{[...new Set(rows.map(r=>r.technician_email).filter(Boolean))].sort().map(p=><option key={p}>{p}</option>)}</select></label>}<label>Status <select value={status} onChange={e=>setStatus(e.target.value)}><option value="all">All shifts</option><option value="open">Open shifts</option><option value="completed">Completed</option><option value="corrected">Corrected</option></select></label></div>
+   <div style={{display:'grid',gap:8,marginBottom:12}}>{tab==='crew'&&manager&&<label>Technician <select value={person} onChange={e=>setPerson(e.target.value)}><option value="">All technicians</option>{[...new Set(rows.map(r=>r.technician_email).filter(Boolean))].sort().map(p=><option key={p}>{p}</option>)}</select></label>}<label>Status <select value={status} onChange={e=>setStatus(e.target.value)}><option value="all">All shifts</option><option value="overdue">Overdue</option><option value="open">Open shifts</option><option value="completed">Completed</option><option value="corrected">Corrected</option></select></label></div>
    {tab==='crew'&&manager&&<details><summary>Crew totals (entire selected period)</summary>{Array.from(totals.entries()).map(([person,total])=><p key={person}><strong>{person}</strong> · {total.toFixed(2)} completed hours</p>)}</details>}
-   <div className="activity-list">{visibleRows.map(r=><article key={r.id}><div style={{width:'100%'}}><strong>{tab==='crew'?r.technician_email:sites.find(s=>s.id===r.site_id)?.name||'Shift'} · {r.work_type}</strong><p>{fmt(r.clock_in_at)} → {fmt(r.clock_out_at)}</p><p>{r.clock_out_at?hours(r)+' hours':'Shift in progress'}{r.site_id?' · '+(sites.find(s=>s.id===r.site_id)?.name||'Site'):''}</p><button type="button" className="secondary-button" aria-expanded={expanded===r.id} onClick={()=>{setExpanded(expanded===r.id?null:r.id);setEditing(null)}}>{expanded===r.id?'Hide details':'View details'}</button>{expanded===r.id&&<div style={{marginTop:10}}>{r.note&&<small>{r.note}</small>}{r.correction_reason&&<p><small><strong>Supervisor corrected:</strong> {r.correction_reason} ({fmt(r.corrected_at)})</small></p>}
-   {manager&&tab==='crew'&&<div style={{marginTop:8}}><button type="button" className="secondary-button" onClick={()=>editing===r.id?setEditing(null):openCorrection(r)}> {editing===r.id?'Cancel correction':'Correct technician time'}</button>
+   <div className="activity-list">{visibleRows.map(r=><article key={r.id}><div style={{width:'100%'}}><strong>{tab==='crew'?r.technician_email:sites.find(s=>s.id===r.site_id)?.name||'Shift'} · {r.work_type}</strong><p>Recorded · {fmt(r.raw.clock_in_at)} → {fmt(r.raw.clock_out_at)} · {r.raw.clock_out_at?hours(r.raw)+' h':'Open'}</p><p>Pending payroll approval · {fmt(r.clock_in_at)} → {fmt(r.clock_out_at)}</p><p>{r.clock_out_at?hours(r)+' hours':'Shift in progress'}{r.site_id?' · '+(sites.find(s=>s.id===r.site_id)?.name||'Site'):''}</p><button type="button" className="secondary-button" aria-expanded={expanded===r.id} onClick={()=>{setExpanded(expanded===r.id?null:r.id);setEditing(null)}}>{expanded===r.id?'Hide details':'View details'}</button>{expanded===r.id&&<div style={{marginTop:10}}>{corrections.filter(c=>c.entry_id===r.id).map(c=><p key={c.corrected_at}>{fmt(c.corrected_at)} · {fmt(c.corrected_clock_in_at)} → {fmt(c.corrected_clock_out_at)} · {c.reason}</p>)}{r.note&&<small>{r.note}</small>}{r.correction_reason&&<p><small><strong>Supervisor corrected:</strong> {r.correction_reason} ({fmt(r.corrected_at)})</small></p>}
+   {manager&&uid!==r.technician_id&&tab==='crew'&&<div style={{marginTop:8}}><button type="button" className="secondary-button" onClick={()=>editing===r.id?setEditing(null):openCorrection(r)}> {editing===r.id?'Cancel correction':'Correct technician time'}</button>
    {editing===r.id&&<div className="panel" style={{marginTop:10,display:'grid',gap:8}}>
      <label>Actual clock-in <input type="datetime-local" value={editForm.start} onChange={e=>setEditForm({...editForm,start:e.target.value})}/></label>
      <label>Actual clock-out <input type="datetime-local" value={editForm.end} onChange={e=>setEditForm({...editForm,end:e.target.value})}/></label>

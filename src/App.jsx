@@ -40,6 +40,13 @@ function AuthenticatedApp() {
   const [approvalCheckError,setApprovalCheckError]=useState('')
   const [context, setContext] = useState(null)
   const [view, setView] = useState('dashboard')
+  useEffect(()=>{
+    const url=new URL(window.location.href)
+    if(!context||url.searchParams.get('clock')!=='1')return
+    url.searchParams.delete('clock')
+    window.history.replaceState(null,'',url)
+    if(canAccessView(context.role,'time-clock'))setView('time-clock')
+  },[context])
   const [assets, setAssets] = useState([])
   const [dashboard, setDashboard] = useState({ assets: [], workOrders: [], inspections: [] })
   const [workOrders, setWorkOrders] = useState([])

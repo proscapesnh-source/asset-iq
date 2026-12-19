@@ -81,13 +81,19 @@ Deno.serve(async request => {
     }
     const admin = createClient(url, serviceKey)
     const week = lastWeek()
-    const { data: entries, error: entryError } = await admin.from('technician_time_entries').select('*').eq('organization_id', org).gte('clock_in_at', new Date(week.start.getTime() - 86400000).toISOString()).lt('clock_in_at', week.end.toISOString()).order('clock_in_at')
+    const {count:pending,error:pendingError}=await admin.from('offline_punches').select('id',{count:'exact',head:true}).eq('organization_id',org).is('reviewed_at',null)
+    if(pendingError || pending!==0) throw Error('Resolve offline punches before Sheets export')
+    const lo=week.start.toISOString(),hi=week.end.toISOString()
+    const {data:entries,error:entryError,count}=await admin.from('review_shifts').select('*',{count:'exact'}).eq('organization_id',org)
+      .or(`and(clock_in_at.lt.${hi},clock_out_at.gt.${lo}),and(effective_in.lt.${hi},effective_out.gt.${lo}),and(effective_in.lt.${hi},effective_out.is.null)`).order('clock_in_at')
+    if(!entries||entries.length!==count)throw Error('Incomplete payroll window')
     if (entryError) throw entryError
     const ids = (entries || []).map(r => r.id)
     const { data: corrections, error: correctionError } = ids.length ? await admin.from('technician_time_corrections').select('*').eq('organization_id', org).in('entry_id', ids).order('corrected_at', { ascending: false }) : { data: [], error: null }
     if (correctionError) throw correctionError
     const latestCorrection = new Map()
     for (const change of corrections || []) if (!latestCorrection.has(change.entry_id)) latestCorrection.set(change.entry_id, change)
+    for(const entry of entries) if((latestCorrection.get(entry.id)?.corrected_at??null)!==entry.last_edit)throw Error('Incomplete or changed correction history')
     const siteIds = [...new Set((entries || []).map(r => latestCorrection.get(r.id)?.corrected_site_id ?? r.site_id).filter(Boolean))]
     const { data: sites, error: sitesError } = siteIds.length ? await admin.from('sites').select('id,name').eq('organization_id', org).in('id', siteIds) : { data: [], error: null }
     if (sitesError) throw sitesError
@@ -100,20 +106,21 @@ Deno.serve(async request => {
       userNames.set(id, data.user?.email || id)
     }
     const summary = new Map()
-    const detail: unknown[][] = [['Technician', 'Site', 'Work type', 'Clock in (UTC)', 'Clock out (UTC)', 'Week hours', 'Review', 'Correction reason', 'Note']]
+    const detail: unknown[][] = [['Technician', 'Site', 'Work type', 'Clock in (UTC)', 'Clock out (UTC)', 'Week hours', 'Review', 'Correction reason', 'Note','Recorded in','Recorded out','Recorded week hours','Recorded site ID','Recorded type']]
     const gps: unknown[][] = [['Technician', 'Clock in (UTC)', 'In latitude', 'In longitude', 'In accuracy m', 'Out latitude', 'Out longitude', 'Out accuracy m']]
     for (const entry of entries || []) {
       const correction = latestCorrection.get(entry.id)
       const begin = correction?.corrected_clock_in_at || entry.clock_in_at
       const end = correction ? correction.corrected_clock_out_at : entry.clock_out_at
       const overlap = Math.max(0, Math.min(end ? Date.parse(end) : week.end.getTime(), week.end.getTime()) - Math.max(Date.parse(begin), week.start.getTime()))
-      if (!overlap && end) continue
+      const rawHours=entry.clock_out_at?Math.max(0,Math.min(Date.parse(entry.clock_out_at),+week.end)-Math.max(Date.parse(entry.clock_in_at),+week.start))/3600000:null
+      if (!overlap && end && !rawHours) continue
       const email = userNames.get(entry.technician_id)
       const site = siteNames.get(correction ? correction.corrected_site_id : entry.site_id) || ''
       const type = correction?.corrected_work_type || entry.work_type
       const hours = end ? overlap / 3600000 : 0
       const review = !end ? 'OPEN SHIFT - REVIEW' : correction ? 'CORRECTED - REVIEW' : 'REVIEW'
-      detail.push([safe(email), safe(site), safe(type), begin, end || '', Number(hours.toFixed(2)), review, safe(correction?.reason || ''), safe(entry.note || '')])
+      detail.push([safe(email), safe(site), safe(type), begin, end || '', Number(hours.toFixed(2)), review, safe(correction?.reason || ''), safe(entry.note || ''),entry.clock_in_at,entry.clock_out_at||'',rawHours===null?'OPEN':Number(rawHours.toFixed(2)),entry.site_id,safe(entry.work_type)])
       gps.push([safe(email), entry.clock_in_at, entry.clock_in_lat, entry.clock_in_lon, entry.clock_in_accuracy_m, entry.clock_out_lat, entry.clock_out_lon, entry.clock_out_accuracy_m])
       const key = [email, site, type].join('||')
       if (!summary.has(key)) summary.set(key, { email, site, type, hours: 0, shifts: 0, open: 0, corrected: 0 })

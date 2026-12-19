@@ -1,4 +1,4 @@
-const CACHE = 'polyshield-field-v2.9.1'
+const CACHE = 'polyshield-field-v2.9.2'
 const SHELL = ['/', '/index.html', '/manifest.webmanifest']
 
 self.addEventListener('install', (event) => {
@@ -41,4 +41,16 @@ self.addEventListener('fetch', (event) => {
       throw error
     }
   })())
+})
+
+self.addEventListener('push', event => {
+ const {stage,id}=event.data.json()
+ event.waitUntil(self.registration.showNotification(stage===3?'Shift needs supervisor review':'Still clocked in?',{
+  body:stage===3?'Open crew timesheets to review the overdue shift.':'Open Time Clock to clock out or confirm you are still working.',
+  tag:'shift-'+id+'-'+stage,renotify:false
+ }))
+})
+self.addEventListener('notificationclick',event=>{
+ event.notification.close()
+ event.waitUntil(self.clients.openWindow('/?clock=1'))
 })

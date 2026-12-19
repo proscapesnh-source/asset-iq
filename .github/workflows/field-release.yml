@@ -1,0 +1,19 @@
+name: Field release checks
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test tests/shift-ledger.mjs
+      - run: npm ci --ignore-scripts
+      - run: npm run test:roles
+      - run: npm run build
+      - run: npm run lint
