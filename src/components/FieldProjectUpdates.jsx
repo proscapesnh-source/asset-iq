@@ -4,7 +4,10 @@ import { supabase } from '../lib/supabase'
 
 // Field updates are appended to an asset on the project's linked site.
 // This does not grant project management or Zoho upload permissions.
-export default function FieldProjectUpdates({ organizationId, project }) {
+export default function FieldProjectUpdates(props) {
+  return <ProjectUpdates key={[props.organizationId,props.project.id,props.project.site_id].join(':')} {...props}/>
+}
+function ProjectUpdates({organizationId,project}) {
   const fileInput = useRef(null)
   const [assets, setAssets] = useState([])
   const [assetId, setAssetId] = useState('')
@@ -17,7 +20,7 @@ export default function FieldProjectUpdates({ organizationId, project }) {
 
   useEffect(() => {
     let mounted = true
-    if (!project.site_id) { setAssets([]); return () => { mounted = false } }
+    if (!project.site_id) return
     supabase.from('assets').select('id,name').eq('organization_id', organizationId)
       .eq('site_id', project.site_id).then(({ data, error: err }) => {
         if (!mounted) return

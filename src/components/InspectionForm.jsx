@@ -8,11 +8,11 @@ function DictationTextarea({ label, value, onChange, rows = 3, placeholder = '' 
   const [message, setMessage] = useState('')
   const recognitionRef = useRef(null)
 
-  useEffect(() => () => { try { recognitionRef.current?.stop() } catch {} }, [])
+  useEffect(() => () => { try { recognitionRef.current?.stop() } catch { /* Recognition already stopped. */ } }, [])
 
   const dictate = () => {
     if (listening) {
-      try { recognitionRef.current?.stop() } catch {}
+      try { recognitionRef.current?.stop() } catch { /* Recognition already stopped. */ }
       return
     }
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition
@@ -47,8 +47,11 @@ function AIResult({ photo, onApply, onCorrect, onReanalyze, knowledge }) {
   const [editing, setEditing] = useState(false)
   const [correction, setCorrection] = useState(null)
 
-  useEffect(() => {
-    if (!analysis) return
+  const note=photo.ai_correction?.correction_note||''
+  const [previous,setPrevious]=useState(null)
+  if(analysis && (previous?.analysis!==analysis || previous?.note!==note)){
+    setPrevious({analysis,note})
+
     setCorrection({
       title: analysis.title || '',
       severity: analysis.severity || 'Unknown',
@@ -59,7 +62,7 @@ function AIResult({ photo, onApply, onCorrect, onReanalyze, knowledge }) {
       summary: analysis.summary || '',
       correction_note: photo.ai_correction?.correction_note || '',
     })
-  }, [analysis])
+  }
 
   if (photo.ai_busy) return <div className="ai-photo-panel loading"><strong>Analyzing photo…</strong><p>Checking visible coating and corrosion conditions.</p></div>
   if (photo.ai_error) return <div className="ai-photo-panel error"><strong>AI analysis unavailable</strong><p>{photo.ai_error}</p></div>
@@ -101,14 +104,22 @@ function AIResult({ photo, onApply, onCorrect, onReanalyze, knowledge }) {
     </div>}
   </div>
 }
-export default function InspectionForm({ asset, assets, knowledge, onCancel, onSave }) {
+export default function InspectionForm(props) {
+  const {asset,assets}=props
   const [selectedId, setSelectedId] = useState(asset?.id || assets[0]?.id || '')
   const current = assets.find((item) => item.id === selectedId) || asset
-  const [form, setForm] = useState({ liner_present: 'Unknown', condition: 'Good', action_required: 'None', notes: '', next_inspection_date: current?.next_inspection_date || '' })
+  return <InspectionDraft key={current?.id||'new'} {...props} current={current} selectedId={selectedId} setSelectedId={setSelectedId}/>
+}
+function InspectionDraft({asset,assets,knowledge,onCancel,onSave,current,selectedId,setSelectedId}) {
+  const draftKey = current?.id ? `polyshield-inspection-draft:${current.id}` : null
+  const [form,setForm]=useState(()=>{
+    const defaults={ liner_present: 'Unknown', condition: 'Good', action_required: 'None', notes: '', next_inspection_date: current?.next_inspection_date || '' }
+    try {return {...defaults,...(draftKey && JSON.parse(localStorage.getItem(draftKey)))}} catch {return defaults}
+  })
   const [photos, setPhotos] = useState([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const draftKey = current?.id ? `polyshield-inspection-draft:${current.id}` : null
+
   const [online, setOnline] = useState(navigator.onLine)
   const cameraInputRef = useRef(null)
   const libraryInputRef = useRef(null)
@@ -121,10 +132,6 @@ export default function InspectionForm({ asset, assets, knowledge, onCancel, onS
     window.addEventListener('online', on); window.addEventListener('offline', off)
     return () => { window.removeEventListener('online', on); window.removeEventListener('offline', off) }
   }, [])
-  useEffect(() => {
-    if (!draftKey) return
-    try { const saved = localStorage.getItem(draftKey); if (saved) setForm(value => ({ ...value, ...JSON.parse(saved) })) } catch {}
-  }, [draftKey])
   useEffect(() => { if (draftKey) localStorage.setItem(draftKey, JSON.stringify(form)) }, [draftKey, form])
 
   const addPhotos = (event) => {
@@ -181,7 +188,10 @@ export default function InspectionForm({ asset, assets, knowledge, onCancel, onS
   return <div className="page-stack">
     <button className="back-button" onClick={onCancel} disabled={busy}>← Back</button>
     <div className="page-heading"><div><p className="eyebrow">Field workflow</p><h1>New inspection</h1><p>Record condition, attach evidence, use AI-assisted photo review, and create maintenance action automatically when needed.</p></div></div>{!online && <div className="field-offline-banner"><strong>Offline field mode</strong><span>Your inspection form is being saved on this device. Photo upload, AI analysis, and final synchronization require a connection.</span></div>}
-    <section className="panel form-stack"><label>Asset<select value={selectedId} onChange={(e) => setSelectedId(e.target.value)} disabled={Boolean(asset) || busy}>{assets.map((item) => <option key={item.id} value={item.id}>{item.asset_tag} · {item.name}</option>)}</select></label></section>
+    <section className="panel form-stack"><label>Asset<select value={selectedId} onChange={(e) => {
+      if (photos.length && !window.confirm('Switch assets and discard the unsaved photos for this inspection?')) return
+      setSelectedId(e.target.value)
+    }} disabled={Boolean(asset) || busy}>{assets.map((item) => <option key={item.id} value={item.id}>{item.asset_tag} · {item.name}</option>)}</select></label></section>
     {current ? <>
       <section className="panel"><div className="inspection-asset-strip"><div className="mini-thumb">{current.cover_url ? <img src={current.cover_url} alt=""/> : '▣'}</div><div><strong>{current.name}</strong><small>{current.asset_tag} · Current health {current.health_score}</small></div></div></section>
       <section className="panel"><div className="question"><strong>Liner present?</strong><div className="choice-row">{['Yes','No','Unknown'].map((item) => <button type="button" key={item} className={form.liner_present === item ? 'choice active' : 'choice'} onClick={() => setForm({ ...form, liner_present: item })}>{item}</button>)}</div></div><div className="question"><strong>Overall condition</strong><div className="choice-row">{['Excellent','Good','Fair','Poor','Critical'].map((item) => <button type="button" key={item} className={form.condition === item ? 'choice active' : 'choice'} onClick={() => setForm({ ...form, condition: item })}>{item}</button>)}</div></div><div className="question"><strong>Action required</strong><div className="choice-row">{['None','Monitor','Repair','Engineering Review'].map((item) => <button type="button" key={item} className={form.action_required === item ? 'choice active' : 'choice'} onClick={() => setForm({ ...form, action_required: item })}>{item}</button>)}</div></div><label>Next inspection date<input type="date" value={form.next_inspection_date} onChange={(e) => setForm({ ...form, next_inspection_date: e.target.value })}/></label><DictationTextarea label="Overall notes" rows={4} value={form.notes} onChange={(notes) => setForm((value) => ({ ...value, notes }))} placeholder="Observed condition, measurements, recommendations…"/></section>

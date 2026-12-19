@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { formatDate } from '../lib/data'
 
 const statuses = ['Active','Out of Service','Decommissioned','Sold / Transferred','Replaced','Retired / Scrapped']
@@ -7,10 +7,11 @@ const empty = () => ({ event_date:new Date().toISOString().slice(0,10), event_ty
 
 function Field({label,children}){ return <label>{label}{children}</label> }
 
-export default function LifecycleHistory({ asset, dna, events=[], onSaveStatus, onAddEvent }){
-  const [adding,setAdding]=useState(false), [busy,setBusy]=useState(false), [error,setError]=useState(''), [event,setEvent]=useState(empty())
+export default function LifecycleHistory({ dna, events=[], onSaveStatus, onAddEvent }){
+  const [adding,setAdding]=useState(false), [busy,setBusy]=useState(false), [error,setError]=useState(''), [event,setEvent]=useState(()=>({...empty(),lifecycle_status:dna?.lifecycle_status||'Active'}))
   const currentStatus=dna?.lifecycle_status || 'Active'
-  useEffect(()=>setEvent(v=>({...v,lifecycle_status:currentStatus})),[currentStatus])
+  const [priorStatus,setPriorStatus]=useState(currentStatus)
+  if(currentStatus!==priorStatus){setPriorStatus(currentStatus);setEvent({...event,lifecycle_status:currentStatus})}
   const change=(k,v)=>setEvent(x=>({...x,[k]:v}))
   const add=async()=>{setBusy(true);setError('');try{await onAddEvent(event);setEvent(empty());setAdding(false)}catch(e){setError(e.message||'Could not save lifecycle event.')}finally{setBusy(false)}}
   const quickStatus=async(status)=>{setBusy(true);setError('');try{await onSaveStatus(status);await onAddEvent({...empty(),event_type:'Status Change',lifecycle_status:status,reason:`Lifecycle status changed to ${status}.`})}catch(e){setError(e.message||'Could not update lifecycle status.')}finally{setBusy(false)}}

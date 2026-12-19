@@ -1,3 +1,4 @@
+import {useCallback} from 'react'
 import TimeClock from './TimeClock'
 import FieldProjectUpdates from './FieldProjectUpdates'
 import ZohoAttachmentTools from './ZohoAttachmentTools'
@@ -11,7 +12,7 @@ const assignable = (role, memberRole) => role === 'lead_supervisor' || role === 
 
 export default function FieldProjects({ organizationId, role, sites = [] }) {
  const owner = ['owner','admin'].includes(role)
- const technician = ['technician','inspector'].includes(role)
+
  const [projects,setProjects] = useState([])
  const [activeWorkspace,setActiveWorkspace] = useState('')
  const [photoReminderDismissed,setPhotoReminderDismissed] = useState(false)
@@ -33,7 +34,7 @@ export default function FieldProjects({ organizationId, role, sites = [] }) {
   const haystack = [p.title,p.job_number,p.zoho_record_id,p.description,siteName].filter(Boolean).join(' ').toLowerCase()
   return haystack.includes(search.trim().toLowerCase())
  })
- const load = async () => {
+ const load = useCallback(async () => {
   const [p,a,s] = await Promise.all([
    supabase.from('field_projects').select('*').eq('organization_id',organizationId).order('created_at',{ascending:false}),
    supabase.from('field_project_assignments').select('*').eq('organization_id',organizationId),
@@ -41,8 +42,11 @@ export default function FieldProjects({ organizationId, role, sites = [] }) {
   ])
   for(const item of [p,a,s]) if(item.error) throw item.error
   setProjects(p.data||[]);setAssignments(a.data||[]);setStaff(s.data||[])
- }
- useEffect(()=>{load().catch(e=>setError(e.message))},[organizationId])
+ } , [organizationId,owner])
+ useEffect(()=>{let live=true
+  Promise.resolve().then(()=>live && load()).catch(e=>{if(live)setError(e.message)})
+  return ()=>{live=false}
+ },[load])
  const act=async(fn)=>{setBusy(true);setError('');setMessage('');try{await fn();await load()}catch(e){setError(e.message||'Action failed')}finally{setBusy(false)}}
  const rpc=async(name,args)=>{const {data,error:e}=await supabase.rpc(name,args);if(e)throw e;return data}
  const create=async(e)=>{e.preventDefault();await act(async()=>{await rpc('create_field_project',{p_org:organizationId,p_title:title.trim(),p_site:site||null,p_job_number:jobNumber||null});setTitle('');setSite('');setJobNumber('');setMessage('Project created for Owner review.')})}
@@ -103,15 +107,6 @@ export default function FieldProjects({ organizationId, role, sites = [] }) {
    </div></details>}
    {owner&&p.zoho_record_id&&<details><summary>Change linked jobsite</summary><label>Linked PolyShield jobsite<select value={p.site_id||''} disabled={busy} onChange={e=>linkSite(p,e.target.value)}><option value="">Select jobsite</option>{sites.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label></details>}
    {p.status==='active'&&<button type="button" className="primary-button" onClick={()=>{setActiveWorkspace(p.id);setPhotoReminderDismissed(false)}}>Open active jobsite workspace</button>}
-   {technician&&false&&p.status==='active'&&<section aria-label="Project field tools">
-    <h3>Field tools · {p.title}</h3>
-    <p className="muted">Clock in for this shift, record progress, and attach photos to an asset at this jobsite. Zoho synchronization remains pending until confirmed.</p>
-    <div className="section-actions" style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:12}}>
-      <a href="#field-time-clock" className="secondary-button">Clock in / out</a>
-      <a href={'#project-updates-'+p.id} className="secondary-button">Add photo &amp; note</a>
-    </div>
-    <div id={'project-updates-'+p.id}><FieldProjectUpdates organizationId={organizationId} project={p} /></div>
-  </section>}
    {owner&&p.zoho_record_id&&<ZohoAttachmentTools organizationId={organizationId} project={p} />}
    <div className="section-actions" style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:12}}>
    {owner&&p.status==='owner_review'&&<button className="primary-button" disabled={busy} onClick={()=>transition(p,'work_scheduled')}>Move to Work Scheduled</button>}

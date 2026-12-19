@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useRef, useCallback, useEffect, useMemo, useState } from 'react'
 import './App.css'
 import AppShell from './components/AppShell'
 import Dashboard from './components/Dashboard'
@@ -31,16 +31,23 @@ export default function App() {
     [assets, selectedAssetId],
   )
 
-  useEffect(() => { if (!safeSave('asset-iq-assets', assets)) showToast('Storage is full. Remove large photos or connect cloud storage.') }, [assets])
+
   useEffect(() => { safeSave('asset-iq-projects', projects) }, [projects])
   useEffect(() => { safeSave('asset-iq-timeline', timeline) }, [timeline])
   useEffect(() => { safeSave('asset-iq-repairs', repairs) }, [repairs])
 
-  const showToast = (message) => {
+  const toastTimer = useRef(null)
+  const showToast = useCallback((message) => {
     setToast(message)
-    window.clearTimeout(showToast.timer)
-    showToast.timer = window.setTimeout(() => setToast(''), 2800)
-  }
+    window.clearTimeout(toastTimer.current)
+    toastTimer.current = window.setTimeout(() => setToast(''), 2800)
+  }, [])
+  useEffect(() => () => window.clearTimeout(toastTimer.current), [])
+  useEffect(() => {
+    if (safeSave('asset-iq-assets', assets)) return
+    const warning = window.setTimeout(() => showToast('Storage is full. Remove large photos or connect cloud storage.'), 0)
+    return () => window.clearTimeout(warning)
+  }, [assets, showToast])
 
   const updateUrl = (assetId) => {
     const url = new URL(window.location.href)

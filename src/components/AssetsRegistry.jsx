@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect } from 'react'
+import { useMemo, useState } from 'react'
 import StatusBadge from './StatusBadge'
 import { formatDate } from '../lib/data'
 
@@ -9,8 +9,13 @@ export default function AssetsRegistry({ assets, sites = [], initialFilter = nul
   const [siteId, setSiteId] = useState(initialSiteId || 'All')
   const [smartFilter, setSmartFilter] = useState(initialFilter || null)
   const [advancedOpen, setAdvancedOpen] = useState(false)
-  useEffect(()=>setSmartFilter(initialFilter || null),[initialFilter])
-  useEffect(()=>setSiteId(initialSiteId || 'All'),[initialSiteId])
+  const [source,setSource]=useState({initialFilter,initialSiteId})
+  if(source.initialFilter!==initialFilter || source.initialSiteId!==initialSiteId){
+    if(source.initialFilter!==initialFilter)setSmartFilter(initialFilter||null)
+    if(source.initialSiteId!==initialSiteId)setSiteId(initialSiteId||'All')
+    setSource({initialFilter,initialSiteId})
+  }
+
   const filtered = useMemo(() => assets.filter((asset) => {
     const haystack = `${asset.name} ${asset.asset_tag} ${asset.facility || ''} ${asset.asset_type || ''}`.toLowerCase()
     const active = !asset.dna?.lifecycle_status || ['Active','Out of Service'].includes(asset.dna.lifecycle_status)

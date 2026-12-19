@@ -1,3 +1,4 @@
+import process from 'node:process'
 import { createClient } from '@supabase/supabase-js'
 const json=(res,status,body)=>res.status(status).json(body)
 const intents=new Set(['invite','zoho_search','dashboard','help'])
@@ -52,5 +53,5 @@ User is currently role=${member.role}. Supervisor can create technician, mainten
    invite_role:role,search:typeof output.search==='string'?output.search.slice(0,120):'',
    dashboard_command:typeof output.dashboard_command==='string'?output.dashboard_command.slice(0,500):'',
    response:typeof output.response==='string'?output.response.slice(0,300):''})
- }catch(e){return json(res,502,{error:'Assistant could not understand this message'})}
+ }catch{return json(res,502,{error:'Assistant could not understand this message'})}
 }

@@ -8,6 +8,7 @@
     "build": "vite build",
     "lint": "eslint .",
     "preview": "vite preview",
+    "test:shifts": "node --test tests/shift-ledger.mjs",
     "test:roles": "node --test tests/role-smoke.mjs"
   },
   "dependencies": {

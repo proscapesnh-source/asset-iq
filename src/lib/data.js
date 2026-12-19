@@ -216,7 +216,7 @@ export async function createAsset(organizationId, form, coverFile) {
       })
       if (photoError) throw photoError
     } catch (uploadError) {
-      throw new Error(`Asset record was created, but its required cover photo failed to save. Open the asset to add a cover photo instead of creating a duplicate. ${uploadError.message || ''}`)
+      throw new Error(`Asset record was created, but its required cover photo failed to save. Open the asset to add a cover photo instead of creating a duplicate. ${uploadError.message || ''}`, {cause:uploadError})
     }
   }
 

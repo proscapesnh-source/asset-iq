@@ -3,14 +3,14 @@ const PENDING_ASSET_KEY = 'polyshield:pending-asset'
 export function getLinkedAssetId() {
   const assetId = new URLSearchParams(window.location.search).get('asset')
   if (assetId) {
-    try { localStorage.setItem(PENDING_ASSET_KEY, assetId) } catch {}
+    try { localStorage.setItem(PENDING_ASSET_KEY, assetId) } catch { /* Storage can be unavailable in private browsing. */ }
     return assetId
   }
   try { return localStorage.getItem(PENDING_ASSET_KEY) || '' } catch { return '' }
 }
 
 export function clearPendingAsset() {
-  try { localStorage.removeItem(PENDING_ASSET_KEY) } catch {}
+  try { localStorage.removeItem(PENDING_ASSET_KEY) } catch { /* Storage can be unavailable in private browsing. */ }
 }
 
 export function getAppBaseUrl() {

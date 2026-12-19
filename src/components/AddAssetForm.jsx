@@ -20,11 +20,13 @@ export default function AddAssetForm({ onCancel, onSave, initialValues = null, m
   const nameplateInputRef = useRef(null)
   const set = (key, value) => setForm((current) => ({ ...current, [key]: value }))
 
-  useEffect(() => {
+  const [source,setSource] = useState({initialValues,currentCoverUrl})
+  if(source.initialValues!==initialValues || source.currentCoverUrl!==currentCoverUrl){
+    setSource({initialValues,currentCoverUrl})
     setForm(normalizeInitial(initialValues))
     setPreview(currentCoverUrl || null)
     setFile(null)
-  }, [initialValues, currentCoverUrl])
+  }
 
   useEffect(() => () => { if (preview?.startsWith('blob:')) URL.revokeObjectURL(preview) }, [preview])
 
