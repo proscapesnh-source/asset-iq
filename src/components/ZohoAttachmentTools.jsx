@@ -23,7 +23,7 @@ export default function ZohoAttachmentTools({organizationId,project}){
   setPhotos([...(p||[]).map(x=>({...x,source:'inspection_photo'})),...(assetPics||[]).map(x=>({...x,source:'asset_photo'}))])
  } , [organizationId,project.id,project.site_id])
  useEffect(()=>{let live=true
-  refresh().catch(e=>{if(live)setError(e.message)})
+  Promise.resolve().then(()=>live && refresh()).catch(e=>{if(live)setError(e.message)})
   return ()=>{live=false}
  },[refresh])
  const act=async(fn)=>{setBusy(true);setError('');setMessage('');try{await fn();await refresh()}catch(e){setError(e.message||'Operation failed')}finally{setBusy(false)}}

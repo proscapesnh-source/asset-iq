@@ -43,7 +43,11 @@ export default function App() {
     toastTimer.current = window.setTimeout(() => setToast(''), 2800)
   }, [])
   useEffect(() => () => window.clearTimeout(toastTimer.current), [])
-  useEffect(() => { if (!safeSave('asset-iq-assets', assets)) showToast('Storage is full. Remove large photos or connect cloud storage.') }, [assets, showToast])
+  useEffect(() => {
+    if (safeSave('asset-iq-assets', assets)) return
+    const warning = window.setTimeout(() => showToast('Storage is full. Remove large photos or connect cloud storage.'), 0)
+    return () => window.clearTimeout(warning)
+  }, [assets, showToast])
 
   const updateUrl = (assetId) => {
     const url = new URL(window.location.href)

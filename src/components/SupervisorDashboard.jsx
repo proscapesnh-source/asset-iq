@@ -16,7 +16,7 @@ export default function SupervisorDashboard({ data, role, organizationId, onOpen
   const [pendingFeedback, setPendingFeedback] = useState([])
   const [reviewError, setReviewError] = useState('')
   const loadFeedback = useCallback(async () => { const { data: items, error } = await supabase.rpc('pending_ai_feedback', { p_organization_id: organizationId }); if (error) throw error; setPendingFeedback(items || []) },[organizationId])
-  useEffect(() => { if (!organizationId) return; loadFeedback().catch(error => setReviewError(error.message)) }, [organizationId,loadFeedback])
+  useEffect(() => { if (!organizationId) return; let live=true; Promise.resolve().then(()=>live && loadFeedback()).catch(error => {if(live)setReviewError(error.message)}); return ()=>{live=false} }, [organizationId,loadFeedback])
   const reviewFeedback = async (id, approve) => { setBusy(true); setReviewError(''); try { const { error } = await supabase.rpc('review_ai_feedback', { p_feedback_id: id, p_approve: approve }); if (error) throw error; await loadFeedback() } catch (error) { setReviewError(error.message) } finally { setBusy(false) } }
   const refreshTechnicians = async () => {
     const { data: rows, error } = await supabase.rpc('list_technicians', { p_organization_id: organizationId })
@@ -29,7 +29,7 @@ export default function SupervisorDashboard({ data, role, organizationId, onOpen
     if (error) throw error
     setRequests(data || [])
   },[organizationId])
-  useEffect(() => { if (!organizationId) return; const refresh=()=>refreshRequests().catch(e=>setTeamError(e.message)); refresh(); window.addEventListener('focus', refresh); return ()=>window.removeEventListener('focus', refresh) }, [organizationId,refreshRequests])
+  useEffect(() => { if (!organizationId) return; let live=true; const refresh=()=>refreshRequests().catch(e=>{if(live)setTeamError(e.message)}); Promise.resolve().then(()=>live && refresh()); window.addEventListener('focus', refresh); return ()=>{live=false;window.removeEventListener('focus', refresh)} }, [organizationId,refreshRequests])
   const sendInvite = async (event) => {
     event.preventDefault();setBusy(true);setTeamError('');setTeamMessage('');setInviteLink('')
     try {

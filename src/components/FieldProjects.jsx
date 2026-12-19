@@ -44,7 +44,7 @@ export default function FieldProjects({ organizationId, role, sites = [] }) {
   setProjects(p.data||[]);setAssignments(a.data||[]);setStaff(s.data||[])
  } , [organizationId,owner])
  useEffect(()=>{let live=true
-  load().catch(e=>{if(live)setError(e.message)})
+  Promise.resolve().then(()=>live && load()).catch(e=>{if(live)setError(e.message)})
   return ()=>{live=false}
  },[load])
  const act=async(fn)=>{setBusy(true);setError('');setMessage('');try{await fn();await load()}catch(e){setError(e.message||'Action failed')}finally{setBusy(false)}}

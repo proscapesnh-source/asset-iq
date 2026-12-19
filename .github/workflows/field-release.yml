@@ -44,3 +44,23 @@ jobs:
       - run: psql -h localhost -U postgres -d synthetic_field_ci -f tests/field-isolation.sql
         env:
           PGPASSWORD: disposable
+  browser-journey:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      VITE_SUPABASE_URL: https://qa.invalid
+      VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_synthetic
+      VITE_APP_URL: http://127.0.0.1:4173
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - run: npm install --no-save --ignore-scripts playwright@1.56.1
+      - run: npx playwright install --with-deps chromium webkit
+      - run: npm run build
+      - run: node tests/customer-journey.mjs
