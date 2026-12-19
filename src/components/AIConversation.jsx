@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
-import { parseLayoutCommand, WIDGETS } from './AICommand'
+import { parseLayoutCommand, WIDGETS } from './dashboardCommands'
 
 const ROOT='https://tntbijxtaatsycluiude.supabase.co/functions/v1/zoho-assistant-jobs'
 const EMAIL=/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i

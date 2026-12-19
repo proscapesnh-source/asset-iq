@@ -70,3 +70,25 @@ set qa.uid=:'tech';
 set role authenticated;
 select check_qa(count(*)=0) from assets;
 select check_qa(count(*)=0) from storage.objects;
+reset role;
+-- Advance a synthetic shift through both reminders. No outbound HTTP.
+select gen_random_uuid() as open_id \gset
+insert into technician_time_entries values(:'open_id',:'org',:'tech',now()-interval '719 minutes',null);
+insert into shift_devices values(:'org',:'tech','https://example.invalid/worker','{}');
+select check_qa(count(*)=0) from claim_shift_alerts();
+update technician_time_entries set clock_in_at=now()-interval '720 minutes' where id=:'open_id';
+select check_qa(count(*)=1 and max(level_no)=1 and bool_and(recipient_id=:'tech')) from claim_shift_alerts();
+select check_qa(count(*)=0) from claim_shift_alerts();
+update shift_delivery set lease_until=now()-interval '1 minute' where entry_id=:'open_id';
+select check_qa(count(*)=1 and max(level_no)=1) from claim_shift_alerts();
+update shift_delivery set sent_at=now(),lease_until=now()-interval '1 minute' where entry_id=:'open_id';
+select check_qa(count(*)=0) from claim_shift_alerts();
+set role authenticated;
+insert into shift_confirmations(entry_id) values(:'open_id');
+reset role;
+update technician_time_entries set clock_in_at=now()-interval '750 minutes' where id=:'open_id';
+select check_qa(count(*)=0) from claim_shift_alerts();
+update shift_confirmations set confirmed_at=now()-interval '31 minutes' where entry_id=:'open_id';
+select check_qa(count(*)=1 and max(level_no)=2) from claim_shift_alerts();
+update technician_time_entries set clock_out_at=now(),clock_in_at=now()-interval '840 minutes' where id=:'open_id';
+select check_qa(count(*)=0) from claim_shift_alerts();
