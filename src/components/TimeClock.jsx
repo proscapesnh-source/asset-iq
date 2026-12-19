@@ -129,8 +129,14 @@ function Clock({ organizationId, role, sites=[], defaultSiteId='', compact=false
  }
  useEffect(()=>{ if(!organizationId)return; let active=true
   const refresh=async()=>{try{await load()}catch(e){if(active)setError(e.message)}}
-  refresh();const onFocus=()=>refresh();window.addEventListener('focus',onFocus)
-  return ()=>{active=false;window.removeEventListener('focus',onFocus)}
+  if(!navigator.onLine){
+   supabase.auth.getSession().then(({data})=>{
+    const user=data.session?.user
+    if(active&&user){setUid(user.id);setEmail(user.email);setMessage('Offline. Verify punch direction. Server shift status is unavailable.')}
+   })
+  }else refresh()
+  const onFocus=()=>refresh();window.addEventListener('focus',onFocus);window.addEventListener('online',onFocus)
+  return ()=>{active=false;window.removeEventListener('focus',onFocus);window.removeEventListener('online',onFocus)}
  },[organizationId,days])
  const own=rows.filter(r=>uid&&r.technician_id===uid)
  const lastClaim=pending.at(-1)||claims.filter(c=>c.technician_id===uid).at(-1)
@@ -248,7 +254,7 @@ function Clock({ organizationId, role, sites=[], defaultSiteId='', compact=false
     <label>Job site <select value={site} onChange={e=>setSite(e.target.value)}><option value="">No site selected</option>{sites.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
    </>}
    <label>Notes (optional)<textarea maxLength={500} rows={2} value={note} onChange={e=>setNote(e.target.value)} /></label>
-   <button className="primary-button" type="button" style={{width:'100%',minHeight:54,marginTop:12}} disabled={busy||!email} onClick={()=>change(nextAction)}>{busy?'Saving…':lastClaim?'Record clock '+nextAction+' for review':active?'Clock out':'Clock in'}</button>
+   {!navigator.onLine&&!lastClaim?<div>{['in','out'].map(action=><button type="button" key={action} disabled={busy||!uid} onClick={()=>change(action)}>Record offline clock {action} for review</button>)}</div>:<button className="primary-button" type="button" style={{width:'100%',minHeight:54,marginTop:12}} disabled={busy||!email} onClick={()=>change(nextAction)}>{busy?'Saving…':lastClaim?'Record clock '+nextAction+' for review':active?'Clock out':'Clock in'}</button>}
    <details><summary>How location is used</summary><p className="muted">On each clock-in/out, your device requests your location once. No continuous tracking. You can deny permission; your hours will still be saved, with no GPS coordinates. Phone location can be inaccurate or spoofed and is not proof of presence.</p></details>
    {gpsNotice&&<p role="status" className="muted">{gpsNotice}</p>}
   </section>}
@@ -257,7 +263,7 @@ function Clock({ organizationId, role, sites=[], defaultSiteId='', compact=false
    <div style={{display:'flex',gap:12,flexWrap:'wrap',margin:'12px 0'}}><div><small>Completed hours</small><h2>{completed.toFixed(2)}</h2></div><div><small>Open shifts</small><h2>{visibleRows.filter(r=>!r.clock_out_at).length}</h2></div><div><small>Entries</small><h2>{visibleRows.length}</h2></div></div>
    <div style={{display:'grid',gap:8,marginBottom:12}}>{tab==='crew'&&manager&&<label>Technician <select value={person} onChange={e=>setPerson(e.target.value)}><option value="">All technicians</option>{[...new Set(rows.map(r=>r.technician_email).filter(Boolean))].sort().map(p=><option key={p}>{p}</option>)}</select></label>}<label>Status <select value={status} onChange={e=>setStatus(e.target.value)}><option value="all">All shifts</option><option value="overdue">Overdue</option><option value="open">Open shifts</option><option value="completed">Completed</option><option value="corrected">Corrected</option></select></label></div>
    {tab==='crew'&&manager&&<details><summary>Crew totals (entire selected period)</summary>{Array.from(totals.entries()).map(([person,total])=><p key={person}><strong>{person}</strong> · {total.toFixed(2)} completed hours</p>)}</details>}
-   <div className="activity-list">{visibleRows.map(r=><article key={r.id}><div style={{width:'100%'}}><strong>{tab==='crew'?r.technician_email:sites.find(s=>s.id===r.site_id)?.name||'Shift'} · {r.work_type}</strong><p>Recorded · {fmt(r.raw.clock_in_at)} → {fmt(r.raw.clock_out_at)} · {r.raw.clock_out_at?hours(r.raw)+' h':'Open'}</p><p>Pending payroll approval · {fmt(r.clock_in_at)} → {fmt(r.clock_out_at)}</p><p>{r.clock_out_at?hours(r)+' hours':'Shift in progress'}{r.site_id?' · '+(sites.find(s=>s.id===r.site_id)?.name||'Site'):''}</p><button type="button" className="secondary-button" aria-expanded={expanded===r.id} onClick={()=>{setExpanded(expanded===r.id?null:r.id);setEditing(null)}}>{expanded===r.id?'Hide details':'View details'}</button>{expanded===r.id&&<div style={{marginTop:10}}>{corrections.filter(c=>c.entry_id===r.id).map(c=><p key={c.corrected_at}>{fmt(c.corrected_at)} · {fmt(c.corrected_clock_in_at)} → {fmt(c.corrected_clock_out_at)} · {c.reason}</p>)}{r.note&&<small>{r.note}</small>}{r.correction_reason&&<p><small><strong>Supervisor corrected:</strong> {r.correction_reason} ({fmt(r.corrected_at)})</small></p>}
+   <div className="activity-list">{visibleRows.map(r=><article key={r.id}><div style={{width:'100%'}}><strong>{tab==='crew'?r.technician_email:sites.find(s=>s.id===r.site_id)?.name||'Shift'} · {r.work_type}</strong><p>Recorded · {fmt(r.raw.clock_in_at)} → {fmt(r.raw.clock_out_at)} · {r.raw.clock_out_at?hours(r.raw)+' h':'Open'}</p><p>Pending payroll approval · {fmt(r.clock_in_at)} → {fmt(r.clock_out_at)}</p><p>{r.clock_out_at?hours(r)+' hours':'Shift in progress'}{r.site_id?' · '+(sites.find(s=>s.id===r.site_id)?.name||'Site'):''}</p><button type="button" className="secondary-button" aria-expanded={expanded===r.id} onClick={()=>{setExpanded(expanded===r.id?null:r.id);setEditing(null)}}>{expanded===r.id?'Hide details':'View details'}</button>{expanded===r.id&&<div style={{marginTop:10}}>{corrections.filter(c=>c.entry_id===r.id).map(c=><p key={c.corrected_at}>{fmt(c.corrected_at)} · {c.review_actor||'Prior correction'} · {fmt(c.corrected_clock_in_at)} → {fmt(c.corrected_clock_out_at)} · {c.reason}</p>)}{r.note&&<small>{r.note}</small>}{r.correction_reason&&<p><small><strong>Supervisor corrected:</strong> {r.correction_reason} ({fmt(r.corrected_at)})</small></p>}
    {manager&&uid!==r.technician_id&&tab==='crew'&&<div style={{marginTop:8}}><button type="button" className="secondary-button" onClick={()=>editing===r.id?setEditing(null):openCorrection(r)}> {editing===r.id?'Cancel correction':'Correct technician time'}</button>
    {editing===r.id&&<div className="panel" style={{marginTop:10,display:'grid',gap:8}}>
      <label>Actual clock-in <input type="datetime-local" value={editForm.start} onChange={e=>setEditForm({...editForm,start:e.target.value})}/></label>

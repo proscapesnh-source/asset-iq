@@ -50,6 +50,7 @@ create table public.payroll_locks(organization_id uuid references public.organiz
 alter table public.payroll_locks enable row level security;
 revoke all on public.payroll_locks from public,anon,authenticated;
 
+alter table public.technician_time_corrections add column review_actor uuid;
 create function public.guard_shift_edit() returns trigger language plpgsql security definer set search_path='' as $$
 declare r public.review_shifts%rowtype; proposed tstzrange;
 begin
@@ -74,6 +75,7 @@ begin
  if exists(select from public.review_shifts s where s.technician_id=r.technician_id and s.organization_id=r.organization_id
  and s.id<>r.id and proposed && tstzrange(s.effective_in,s.effective_out,'[)'))
  then raise exception 'Overlapping shift'; end if;
+ new.review_actor:=auth.uid();
  new.corrected_at:=clock_timestamp();
  return new;
 end $$;
@@ -118,14 +120,14 @@ begin
 end $$;
 revoke all on function public.submit_offline(uuid,uuid,jsonb) from public;
 grant execute on function public.submit_offline(uuid,uuid,jsonb) to authenticated;
-create function public.review_offline(p_id uuid,p_reason text) returns void language plpgsql security definer set search_path='' as $
+create function public.review_offline(p_id uuid,p_reason text) returns void language plpgsql security definer set search_path='' as $$
 begin
  if coalesce(length(trim(p_reason)),0)<5 then raise exception 'Review reason required';end if;
  update public.offline_punches set reviewed_at=now(),reviewed_by=auth.uid(),review_reason=p_reason
  where id=p_id and reviewed_at is null and technician_id<>auth.uid()
  and public.has_org_role(organization_id,array['owner','admin','manager','supervisor']);
  if not found then raise exception 'Review unavailable';end if;
-end $;
+end $$;
 alter table public.offline_punches add column review_reason text;
 revoke all on function public.review_offline(uuid,text) from public;
 grant execute on function public.review_offline(uuid,text) to authenticated;
