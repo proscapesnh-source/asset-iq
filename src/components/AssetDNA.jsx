@@ -14,12 +14,13 @@ const emptyEvent = { event_date:new Date().toISOString().slice(0,10), event_type
 function Field({label, children}) { return <label>{label}{children}</label> }
 function Value({label, value}) { return <div><dt>{label}</dt><dd>{value || 'Unknown / not documented'}</dd></div> }
 
-export default function AssetDNA({ asset, dna, events = [], photos = [], onSaveDNA, onAddEvent }) {
+export default function AssetDNA({ dna, events = [], photos = [], onSaveDNA, onAddEvent }) {
   const [editing,setEditing]=useState(false), [adding,setAdding]=useState(false), [busy,setBusy]=useState(false), [error,setError]=useState('')
   const [eventPhotos,setEventPhotos]=useState([])
   const eventFormRef=useRef(null), cameraInputRef=useRef(null), libraryInputRef=useRef(null)
   const [form,setForm]=useState({...emptyDNA,...(dna||{})}), [event,setEvent]=useState(emptyEvent)
-  useEffect(()=>setForm({...emptyDNA,...(dna||{})}),[dna])
+  const [sourceDNA,setSourceDNA]=useState(dna)
+  if(sourceDNA!==dna){setSourceDNA(dna);setForm({...emptyDNA,...(dna||{})})}
   useEffect(()=>{if(adding){requestAnimationFrame(()=>eventFormRef.current?.scrollIntoView({behavior:'smooth',block:'start'}))}},[adding])
   const change=(key,value)=>setForm(v=>({...v,[key]:value})), eventChange=(key,value)=>setEvent(v=>({...v,[key]:value}))
   const save=async()=>{setBusy(true);setError('');try{await onSaveDNA(form);setEditing(false)}catch(e){setError(e.message||'Could not save Asset DNA.')}finally{setBusy(false)}}

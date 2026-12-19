@@ -1,3 +1,4 @@
+import process from 'node:process'
 import { COATING_FAILURE_EXPERT_GUIDE } from './coatingFailureExpertPack.js'
 const MAX_IMAGE_CHARS = 4_000_000
 

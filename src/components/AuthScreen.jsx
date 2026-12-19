@@ -1,16 +1,17 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { getAuthRedirectUrl, getLinkedAssetId } from '../lib/auth'
 
 export default function AuthScreen({ recovery = false, onRecoveryComplete }) {
   const customerSignup = new URLSearchParams(window.location.search).get('signup') === 'customer'
-  const [mode, setMode] = useState(recovery ? 'recovery' : customerSignup ? 'signup' : 'signin')
+  const [selectedMode,setMode]=useState(customerSignup?'signup':'signin')
+  const mode=recovery?'recovery':selectedMode
   const [form, setForm] = useState({ fullName: '', companyName: '', email: '', password: '', confirmPassword: '' })
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const linkedAssetId = getLinkedAssetId()
 
-  useEffect(() => { if (recovery) setMode('recovery') }, [recovery])
+
 
   const submit = async (event) => {
     event.preventDefault()

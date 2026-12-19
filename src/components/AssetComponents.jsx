@@ -12,7 +12,11 @@ export default function AssetComponents({asset,components=[],ready=true,onCreate
   const cameraRef=useRef(null),libraryRef=useRef(null)
   const activeComponents=components.filter(item=>(item.lifecycle_status||'active')==='active')
   const retiredComponents=components.filter(item=>item.lifecycle_status==='retired')
-  useEffect(()=>{if(!open){if(photoPreview?.startsWith('blob:'))URL.revokeObjectURL(photoPreview);setForm(blank);setEditing(null);setPhotoFile(null);setPhotoPreview('');setError('')}},[open])
+  const changeOpen = next => {
+    if(!next){setForm(blank);setEditing(null);setPhotoFile(null);setPhotoPreview('');setError('')}
+    setOpen(next)
+  }
+  useEffect(()=>()=>{if(photoPreview?.startsWith('blob:'))URL.revokeObjectURL(photoPreview)},[photoPreview])
   const change=(k,v)=>setForm(f=>({...f,[k]:v}))
   const identify=async(file)=>{
     if(!file)return
@@ -24,11 +28,11 @@ export default function AssetComponents({asset,components=[],ready=true,onCreate
     }catch(e){setError(e.message||'AI could not identify this photo. You can still enter the component manually.')}
     finally{setAnalyzing(false)}
   }
-  const edit=item=>{setEditing(item);setForm({component_tag:item.component_tag||'',name:item.name||'',component_type:item.component_type||'Other',location:item.location||'',manufacturer:item.manufacturer||'',model:item.model||'',serial_number:item.serial_number||'',condition:item.condition||'Good',notes:item.notes||'',ai_confidence:item.ai_confidence,ai_identified:Boolean(item.ai_identified),ai_visible_text:Array.isArray(item.ai_visible_text)?item.ai_visible_text:[]});setPhotoPreview(item.photo_url||'');setOpen(true);setTimeout(()=>document.getElementById('component-editor')?.scrollIntoView({behavior:'smooth',block:'start'}),50)}
-  const save=async()=>{if(!form.name.trim()){setError('Take a clearer photo or enter the component name.');return}setBusy(true);setError('');try{editing?await onUpdate(editing.id,form,photoFile,editing.photo_storage_path):await onCreate(form,photoFile);setOpen(false)}catch(e){setError(e.message||'Could not save component.')}finally{setBusy(false)}}
+  const edit=item=>{setEditing(item);setForm({component_tag:item.component_tag||'',name:item.name||'',component_type:item.component_type||'Other',location:item.location||'',manufacturer:item.manufacturer||'',model:item.model||'',serial_number:item.serial_number||'',condition:item.condition||'Good',notes:item.notes||'',ai_confidence:item.ai_confidence,ai_identified:Boolean(item.ai_identified),ai_visible_text:Array.isArray(item.ai_visible_text)?item.ai_visible_text:[]});setPhotoPreview(item.photo_url||'');changeOpen(true);setTimeout(()=>document.getElementById('component-editor')?.scrollIntoView({behavior:'smooth',block:'start'}),50)}
+  const save=async()=>{if(!form.name.trim()){setError('Take a clearer photo or enter the component name.');return}setBusy(true);setError('');try{editing?await onUpdate(editing.id,form,photoFile,editing.photo_storage_path):await onCreate(form,photoFile);changeOpen(false)}catch(e){setError(e.message||'Could not save component.')}finally{setBusy(false)}}
   if(!ready)return <section className="panel"><h2>Components</h2><div className="info-message">Run the v2.0 and v2.1 component SQL migrations in Supabase.</div></section>
   return <section className="panel components-panel">
-    <div className="section-header"><div><p className="eyebrow">Vessel hierarchy</p><h2>Components</h2><p className="muted">Photo first. AI identifies the component and fills the record; typing is last.</p></div><button className="primary-button" onClick={()=>setOpen(!open)}>{open?'Cancel':'＋ Add component'}</button></div>
+    <div className="section-header"><div><p className="eyebrow">Vessel hierarchy</p><h2>Components</h2><p className="muted">Photo first. AI identifies the component and fills the record; typing is last.</p></div><button className="primary-button" onClick={()=>changeOpen(!open)}>{open?'Cancel':'＋ Add component'}</button></div>
     {error&&<div className="error-message">{error}</div>}
     {open&&<div className="component-editor" id="component-editor">
       <div className="photo-first-header"><div><p className="eyebrow">Step 1 · Photo first</p><h3>{editing?'Re-scan or edit component':'Photograph the component'}</h3><p className="muted">Try to include the full component and its nameplate/tag in the photo.</p></div>{form.ai_identified&&<div className="ai-confidence">AI {form.ai_confidence??0}%</div>}</div>
@@ -51,7 +55,7 @@ export default function AssetComponents({asset,components=[],ready=true,onCreate
           <label className="full-width">AI / technician notes<textarea rows="3" value={form.notes} onChange={e=>change('notes',e.target.value)} placeholder="AI drafts visible findings"/></label>
         </div>
       </div>
-      <div className="form-actions"><button className="secondary-button" onClick={()=>setOpen(false)}>Cancel</button><button className="primary-button" disabled={busy||analyzing||!form.name.trim()} onClick={save}>{busy?'Saving…':'✓ Confirm & save component'}</button></div>
+      <div className="form-actions"><button className="secondary-button" onClick={()=>changeOpen(false)}>Cancel</button><button className="primary-button" disabled={busy||analyzing||!form.name.trim()} onClick={save}>{busy?'Saving…':'✓ Confirm & save component'}</button></div>
     </div>}
     {!activeComponents.length?<div className="empty-state"><strong>No components recorded yet.</strong><p>Tap Add component, take a photo, and let AI build the record.</p></div>:<div className="component-grid">{activeComponents.map(item=><article className="component-card" key={item.id}>
       {item.photo_url&&<img className="component-card-photo" src={item.photo_url} alt={item.name}/>}

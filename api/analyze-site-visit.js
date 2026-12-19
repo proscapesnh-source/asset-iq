@@ -1,3 +1,4 @@
+import process from 'node:process'
 const json = (res, code, body) => res.status(code).json(body)
 export default async function handler(req, res) {
  if(req.method!=='POST') return json(res,405,{error:'POST required'})
@@ -14,5 +15,5 @@ export default async function handler(req, res) {
   const x=JSON.parse(raw)
   const arr=k=>Array.isArray(x[k])?x[k].slice(0,8).map(v=>String(v).slice(0,300)):[]
   return json(res,200,{analysis:{summary:String(x.summary||'').slice(0,700),observed:arr('observed'),components:arr('components'),possible_concerns:arr('possible_concerns'),next_questions:arr('next_questions'),limitations:String(x.limitations||'Field verification required.').slice(0,400)}})
- }catch(e){return json(res,502,{error:'Site visit analysis could not be completed. Please retry.'})}
+ }catch{return json(res,502,{error:'Site visit analysis could not be completed. Please retry.'})}
 }

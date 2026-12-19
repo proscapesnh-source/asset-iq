@@ -36,7 +36,7 @@ export default function PlanningTools({ workOrders = [], role }) {
       setProfileError('Enter a manufacturer and product, positive package coverage and reference mils, and a valid thickness range containing the reference thickness.')
       return
     }
-    const profile = { ...draft, id: 'mfr-' + Date.now().toString(36), name: draft.name.trim(), manufacturer: draft.manufacturer.trim(), coverage, referenceMils, minMils, maxMils }
+    const profile = { ...draft, id: 'mfr-' + crypto.randomUUID(), name: draft.name.trim(), manufacturer: draft.manufacturer.trim(), coverage, referenceMils, minMils, maxMils }
     const updated = [...profiles, profile]
     setProfiles(updated)
     try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify(updated)) } catch { /* Storage may be disabled */ }

@@ -25,7 +25,13 @@ function transaction(mode, action) {
 
 export async function queueInspection({ organizationId, userId, asset, form, photos }) {
   const id = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`
-  const record = { id, organizationId, userId, asset, form, queuedAt: new Date().toISOString(), photos: photos.map(({ file, url, ai_busy, ai_error, ...photo }) => ({ ...photo, file })) }
+  const record = { id, organizationId, userId, asset, form, queuedAt: new Date().toISOString(), photos: photos.map(item => {
+    const photo={...item}
+    delete photo.url
+    delete photo.ai_busy
+    delete photo.ai_error
+    return photo
+  }) }
   await transaction('readwrite', (store) => store.put(record))
   return record
 }

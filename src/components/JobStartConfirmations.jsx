@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 
 const managerRoles = ['owner','admin','manager','supervisor']
-export default function JobStartConfirmations({ organizationId, userEmail, role, sites = [] }) {
+export default function JobStartConfirmations({ organizationId, role, sites = [] }) {
  const manager = managerRoles.includes(role)
  const [jobs,setJobs] = useState([])
  const [techs,setTechs] = useState([])

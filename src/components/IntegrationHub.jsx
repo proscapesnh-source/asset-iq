@@ -1,3 +1,4 @@
+import {useCallback} from 'react'
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 
@@ -20,8 +21,11 @@ export default function IntegrationHub({ organizationId, role }) {
  const [zohoPreview,setZohoPreview] = useState(null)
  const [previewBusy,setPreviewBusy] = useState(false)
  const [testJobsite,setTestJobsite] = useState(null)
- const load=async()=>{const {data,error:e}=await supabase.from('integration_connections').select('*').eq('organization_id',organizationId).order('created_at',{ascending:false});if(e)throw e;setConnections(data||[])}
- useEffect(()=>{load().catch(e=>setError(e.message))},[organizationId])
+ const load=useCallback(async()=>{const {data,error:e}=await supabase.from('integration_connections').select('*').eq('organization_id',organizationId).order('created_at',{ascending:false});if(e)throw e;setConnections(data||[])} , [organizationId])
+ useEffect(()=>{let live=true
+  load().catch(e=>{if(live)setError(e.message)})
+  return ()=>{live=false}
+ },[load])
  const setPermission=(key,field,value)=>setPermissions(p=>({...p,[key]:{...p[key],[field]:value}}))
  const reset=()=>{setEditing(null);setProvider('zoho');setDisplayName('');setDirection('two_way');setPermissions(initialPermissions());setMapping('{}')}
  const save=async(e)=>{

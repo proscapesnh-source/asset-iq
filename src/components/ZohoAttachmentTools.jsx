@@ -1,3 +1,4 @@
+import {useCallback} from 'react'
 import {useEffect,useRef,useState} from 'react'
 import {addAssetPhoto} from '../lib/data'
 import {supabase} from '../lib/supabase'
@@ -5,7 +6,7 @@ export default function ZohoAttachmentTools({organizationId,project}){
  const camera=useRef(null),library=useRef(null)
  const [file,setFile]=useState(null),[preview,setPreview]=useState(''),[targetAsset,setTargetAsset]=useState(''),[assets,setAssets]=useState([])
  const [photos,setPhotos]=useState([]),[queue,setQueue]=useState([]),[photo,setPhoto]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('')
- const refresh=async()=>{
+ const refresh=useCallback(async()=>{
   const {data:q,error:qe}=await supabase.from('zoho_attachment_queue').select('id,source_id,file_name,status,last_error,zoho_attachment_id').eq('project_id',project.id).eq('organization_id',organizationId).order('created_at',{ascending:false})
   if(qe)throw qe
   setQueue(q||[])
@@ -20,8 +21,11 @@ export default function ZohoAttachmentTools({organizationId,project}){
   const {data:assetPics,error:assetError}=await supabase.from('asset_photos').select('id,file_name,asset_id').eq('organization_id',organizationId).in('asset_id',ids).limit(100)
   if(assetError)throw assetError
   setPhotos([...(p||[]).map(x=>({...x,source:'inspection_photo'})),...(assetPics||[]).map(x=>({...x,source:'asset_photo'}))])
- }
- useEffect(()=>{refresh().catch(e=>setError(e.message))},[project.id,project.site_id])
+ } , [organizationId,project.id,project.site_id])
+ useEffect(()=>{let live=true
+  refresh().catch(e=>{if(live)setError(e.message)})
+  return ()=>{live=false}
+ },[refresh])
  const act=async(fn)=>{setBusy(true);setError('');setMessage('');try{await fn();await refresh()}catch(e){setError(e.message||'Operation failed')}finally{setBusy(false)}}
  const chooseFile=(event)=>{const selected=event.target.files?.[0];event.target.value='';if(!selected)return;if(!selected.type.startsWith('image/')){setError('Select an image file.');return}if(selected.size>18*1024*1024){setError('Photo must be under 18 MB.');return}if(preview)URL.revokeObjectURL(preview);setFile(selected);setPreview(URL.createObjectURL(selected));setError('')}
  useEffect(()=>()=>{if(preview)URL.revokeObjectURL(preview)},[preview])

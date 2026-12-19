@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { formatDate } from '../lib/data'
 
@@ -15,8 +15,8 @@ export default function SupervisorDashboard({ data, role, organizationId, onOpen
   const [busy, setBusy] = useState(false)
   const [pendingFeedback, setPendingFeedback] = useState([])
   const [reviewError, setReviewError] = useState('')
-  const loadFeedback = async () => { const { data: items, error } = await supabase.rpc('pending_ai_feedback', { p_organization_id: organizationId }); if (error) throw error; setPendingFeedback(items || []) }
-  useEffect(() => { if (!organizationId) return; loadFeedback().catch(error => setReviewError(error.message)) }, [organizationId])
+  const loadFeedback = useCallback(async () => { const { data: items, error } = await supabase.rpc('pending_ai_feedback', { p_organization_id: organizationId }); if (error) throw error; setPendingFeedback(items || []) },[organizationId])
+  useEffect(() => { if (!organizationId) return; loadFeedback().catch(error => setReviewError(error.message)) }, [organizationId,loadFeedback])
   const reviewFeedback = async (id, approve) => { setBusy(true); setReviewError(''); try { const { error } = await supabase.rpc('review_ai_feedback', { p_feedback_id: id, p_approve: approve }); if (error) throw error; await loadFeedback() } catch (error) { setReviewError(error.message) } finally { setBusy(false) } }
   const refreshTechnicians = async () => {
     const { data: rows, error } = await supabase.rpc('list_technicians', { p_organization_id: organizationId })
@@ -24,12 +24,12 @@ export default function SupervisorDashboard({ data, role, organizationId, onOpen
     setTechnicians(rows || [])
   }
   useEffect(() => { if (!organizationId) return; let active = true; supabase.rpc('list_technicians', { p_organization_id: organizationId }).then(({ data: rows, error }) => { if (!active) return; if (error) setTeamError(error.message); else setTechnicians(rows || []) }); return () => { active = false } }, [organizationId])
-  const refreshRequests = async () => {
+  const refreshRequests = useCallback(async () => {
     const { data, error } = await supabase.rpc('list_org_join_requests', { p_org:organizationId })
     if (error) throw error
     setRequests(data || [])
-  }
-  useEffect(() => { if (!organizationId) return; const refresh=()=>refreshRequests().catch(e=>setTeamError(e.message)); refresh(); window.addEventListener('focus', refresh); return ()=>window.removeEventListener('focus', refresh) }, [organizationId])
+  },[organizationId])
+  useEffect(() => { if (!organizationId) return; const refresh=()=>refreshRequests().catch(e=>setTeamError(e.message)); refresh(); window.addEventListener('focus', refresh); return ()=>window.removeEventListener('focus', refresh) }, [organizationId,refreshRequests])
   const sendInvite = async (event) => {
     event.preventDefault();setBusy(true);setTeamError('');setTeamMessage('');setInviteLink('')
     try {
