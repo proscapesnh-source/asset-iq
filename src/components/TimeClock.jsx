@@ -1,5 +1,5 @@
 import {ledger,span,reminderStage,weekly,enqueue,flush} from '../lib/shiftLedger'
-import { useEffect, useState, useRef } from 'react'
+import { useEffect, useState, useRef, useCallback } from 'react'
 import { supabase } from '../lib/supabase'
 
 const getGPS = () => new Promise(resolve => {
@@ -20,6 +20,7 @@ export default function TimeClock(props) {
  return <Clock key={[props.organizationId,props.role,props.defaultSiteId].join(':')} {...props}/>
 }
 function Clock({ organizationId, role, sites=[], defaultSiteId='', compact=false }) {
+ const [error,setError] = useState('')
  const [uid,setUid]=useState('')
  const [claims,setClaims]=useState([])
  const [pending,setPending]=useState([])
@@ -76,7 +77,6 @@ function Clock({ organizationId, role, sites=[], defaultSiteId='', compact=false
  const [type,setType] = useState('job')
  const [note,setNote] = useState('')
  const [busy,setBusy] = useState(false)
- const [error,setError] = useState('')
  const [message,setMessage] = useState('')
  const [email,setEmail] = useState('')
  const [days,setDays] = useState(14)
@@ -105,7 +105,7 @@ function Clock({ organizationId, role, sites=[], defaultSiteId='', compact=false
  }
  const playTone = () => {try{const C=window.AudioContext||window.webkitAudioContext;if(!C)return;const ctx=new C();const osc=ctx.createOscillator();const gain=ctx.createGain();osc.frequency.value=880;gain.gain.value=0.18;osc.connect(gain);gain.connect(ctx.destination);osc.start();osc.stop(ctx.currentTime+0.45);osc.onended=()=>ctx.close()}catch{/* Sound is optional. */}}
 
- const load = async () => {
+ const load = useCallback(async () => {
   const request=++generation.current
   const [{data:history,error:readError},{data:auth}] = await Promise.all([
    supabase.rpc('shift_history',{p_org:organizationId,p_days:days}),
@@ -126,7 +126,7 @@ function Clock({ organizationId, role, sites=[], defaultSiteId='', compact=false
 
 
   setEmail(auth?.user?.email || '')
- }
+ },[organizationId,days])
  useEffect(()=>{ if(!organizationId)return; let active=true
   const refresh=async()=>{try{await load()}catch(e){if(active)setError(e.message)}}
   if(!navigator.onLine){
@@ -137,7 +137,7 @@ function Clock({ organizationId, role, sites=[], defaultSiteId='', compact=false
   }else refresh()
   const onFocus=()=>refresh();window.addEventListener('focus',onFocus);window.addEventListener('online',onFocus)
   return ()=>{active=false;window.removeEventListener('focus',onFocus);window.removeEventListener('online',onFocus)}
- },[organizationId,days])
+ },[organizationId,load])
  const own=rows.filter(r=>uid&&r.technician_id===uid)
  const lastClaim=pending.at(-1)||claims.filter(c=>c.technician_id===uid).at(-1)
  const nextAction=lastClaim?(lastClaim.action==='in'?'out':'in'):own.some(r=>!r.clock_out_at)?'out':'in'
@@ -150,7 +150,7 @@ function Clock({ organizationId, role, sites=[], defaultSiteId='', compact=false
    if(alerted.current===key)return
    alerted.current=key;playTone()
 
- },[active?.id,threshold,soundEnabled])
+ },[active,threshold,soundEnabled])
 
  const change=async(action)=>{
   setBusy(true);setError('');setMessage('')

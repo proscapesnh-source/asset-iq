@@ -9,9 +9,16 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Verify exact pull request source
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          sha256sum src/App.jsx src/components/TimeClock.jsx
       - run: node --test tests/shift-ledger.mjs
       - run: npm ci --ignore-scripts
       - run: npm run test:roles
@@ -32,6 +39,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
       - run: psql -h localhost -U postgres -d synthetic_field_ci -f tests/field-isolation.sql
         env:
           PGPASSWORD: disposable

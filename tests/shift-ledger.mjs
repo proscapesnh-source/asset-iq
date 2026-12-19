@@ -43,3 +43,19 @@ test('reminder boundaries, deferral and escalation',()=>{
  assert.equal(reminderStage(840,settings,true),3)
  assert.equal(reminderStage(15,{first_min:10,second_min:15,limit_min:20}),2)
 })
+
+test('service worker routes notifications without leaking crew names',async()=>{
+ const {readFileSync}=await import('node:fs')
+ const {runInNewContext}=await import('node:vm')
+ const handlers={},sent=[],links=[]
+ const self={addEventListener:(k,v)=>{handlers[k]=v},
+  registration:{showNotification:(title,opts)=>sent.push({title,...opts})},
+  clients:{openWindow:url=>links.push(url)}}
+ runInNewContext(readFileSync(new URL('../public/sw.js',import.meta.url),'utf8'),{self})
+ for(const stage of [1,2,3])handlers.push({data:{json:()=>({id:'QA',stage,name:'Test Person'})},waitUntil:()=>{}})
+ assert.equal(sent.length,3)
+ assert.equal(JSON.stringify(sent).includes('Test Person'),false)
+ assert.match(sent[2].title,/supervisor/)
+ handlers.notificationclick({notification:{close(){}},waitUntil:()=>{}})
+ assert.deepEqual(links,['/?clock=1'])
+})
