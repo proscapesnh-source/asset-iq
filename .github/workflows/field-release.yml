@@ -23,6 +23,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run test:roles
       - run: npm run build
+      - run: npx --no-install eslint src/components/TimeClock.jsx src/lib/shiftLedger.js tests/shift-ledger.mjs
       - run: npm run lint
   isolated-database:
     runs-on: ubuntu-latest

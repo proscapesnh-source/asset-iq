@@ -126,7 +126,7 @@ function Clock({ organizationId, role, sites=[], defaultSiteId='', compact=false
 
 
   setEmail(auth?.user?.email || '')
- },[organizationId,days])
+ },[organizationId,days,setRows,setUid,setEmail,setSettings,setCorrections])
  useEffect(()=>{ if(!organizationId)return; let active=true
   const refresh=async()=>{try{await load()}catch(e){if(active)setError(e.message)}}
   if(!navigator.onLine){
