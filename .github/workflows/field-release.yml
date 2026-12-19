@@ -17,3 +17,21 @@ jobs:
       - run: npm run test:roles
       - run: npm run build
       - run: npm run lint
+  isolated-database:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: synthetic_field_ci
+          POSTGRES_PASSWORD: disposable
+        ports:
+          - 5432:5432
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: psql -h localhost -U postgres -d synthetic_field_ci -f tests/field-isolation.sql
+        env:
+          PGPASSWORD: disposable

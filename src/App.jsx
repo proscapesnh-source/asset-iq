@@ -40,13 +40,7 @@ function AuthenticatedApp() {
   const [approvalCheckError,setApprovalCheckError]=useState('')
   const [context, setContext] = useState(null)
   const [view, setView] = useState('dashboard')
-  useEffect(()=>{
-    const url=new URL(window.location.href)
-    if(!context||url.searchParams.get('clock')!=='1')return
-    url.searchParams.delete('clock')
-    window.history.replaceState(null,'',url)
-    if(canAccessView(context.role,'time-clock'))setView('time-clock')
-  },[context])
+
   const [assets, setAssets] = useState([])
   const [dashboard, setDashboard] = useState({ assets: [], workOrders: [], inspections: [] })
   const [workOrders, setWorkOrders] = useState([])
@@ -110,6 +104,12 @@ function AuthenticatedApp() {
         const ctx = await loadContext()
         if (!alive) return
         setContext(ctx)
+        const clockUrl=new URL(window.location.href)
+        if(clockUrl.searchParams.get('clock')==='1'){
+          clockUrl.searchParams.delete('clock')
+          window.history.replaceState(null,'',clockUrl)
+          if(canAccessView(ctx.role,'time-clock'))setView('time-clock')
+        }
         if (ctx.role === 'owner' || ctx.role === 'supervisor') {
           try { setAiLayout(await loadDashboardPreferences(ctx.organizationId)) }
           catch (error) { console.warn('Dashboard preferences unavailable:', error.message) }

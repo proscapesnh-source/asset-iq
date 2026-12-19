@@ -17,7 +17,7 @@ const fmt = value => value ? new Date(value).toLocaleString() : 'Active'
 const hours = row => ((new Date(row.clock_out_at || Date.now()) - new Date(row.clock_in_at))/3600000).toFixed(2)
 
 export default function TimeClock(props) {
- return <Clock key={props.organizationId+':'+props.role} {...props}/>
+ return <Clock key={[props.organizationId,props.role,props.defaultSiteId].join(':')} {...props}/>
 }
 function Clock({ organizationId, role, sites=[], defaultSiteId='', compact=false }) {
  const [uid,setUid]=useState('')
@@ -72,7 +72,7 @@ function Clock({ organizationId, role, sites=[], defaultSiteId='', compact=false
  const manager = managers.includes(role)
  const [rows,setRows] = useState([])
  const [site,setSite] = useState(defaultSiteId)
- useEffect(()=>{ if(defaultSiteId) setSite(defaultSiteId) },[defaultSiteId])
+
  const [type,setType] = useState('job')
  const [note,setNote] = useState('')
  const [busy,setBusy] = useState(false)
@@ -88,8 +88,8 @@ function Clock({ organizationId, role, sites=[], defaultSiteId='', compact=false
  const [corrections,setCorrections] = useState([])
  const [editing,setEditing] = useState(null)
  const [editForm,setEditForm] = useState({start:'',end:'',reason:'',site:'',type:'job'})
- const [now,setNow] = useState(Date.now())
- const [alerted,setAlerted] = useState('')
+ const [now,setNow] = useState(()=>Date.now())
+ const alerted=useRef('')
  const [soundEnabled,setSoundEnabled] = useState(false)
  useEffect(()=>{const id=setInterval(()=>setNow(Date.now()),30000);return()=>clearInterval(id)},[])
  const localInput = value => {if(!value)return '';const d=new Date(value);const p=n=>String(n).padStart(2,'0');return [d.getFullYear(),'-',p(d.getMonth()+1),'-',p(d.getDate()),'T',p(d.getHours()),':',p(d.getMinutes())].join('')}
@@ -97,13 +97,13 @@ function Clock({ organizationId, role, sites=[], defaultSiteId='', compact=false
  const saveCorrection = async r => {setBusy(true);setError('');setMessage('')
   try {if(!editForm.start||editForm.reason.trim().length<5)throw new Error('Enter a start time and reason (at least 5 characters).') 
    const start=Date.parse(editForm.start),end=editForm.end?Date.parse(editForm.end):null
-   if(!Number.isFinite(start)||start>Date.now()||(end!==null&&(!(end>start)||end>Date.now()))||(!end&&r.clock_out_at))throw Error('Check the start and end times.')
+   if(!Number.isFinite(start)||start>now+30000||(end!==null&&(!(end>start)||end>now+30000))||(!end&&r.clock_out_at))throw Error('Check the start and end times.')
    if(!window.confirm('Change '+(r.clock_out_at?hours(r)+' hours':'open shift')+' to '+(end?((end-start)/3600000).toFixed(2)+' hours':'open shift')+'? Recorded punches will be retained.'))return
    const {error:e}=await supabase.rpc('correct_technician_time',{p_org:organizationId,p_entry:r.id,p_clock_in:new Date(editForm.start).toISOString(),p_clock_out:editForm.end?new Date(editForm.end).toISOString():null,p_reason:editForm.reason,p_site:editForm.site||null,p_work_type:editForm.type})
    if(e)throw e;setEditing(null);await load();setMessage('Supervisor correction saved with audit history.')
   }catch(e){setError(e.message)}finally{setBusy(false)}
  }
- const playTone = () => {try{const C=window.AudioContext||window.webkitAudioContext;if(!C)return;const ctx=new C();const osc=ctx.createOscillator();const gain=ctx.createGain();osc.frequency.value=880;gain.gain.value=0.18;osc.connect(gain);gain.connect(ctx.destination);osc.start();osc.stop(ctx.currentTime+0.45);osc.onended=()=>ctx.close()}catch{}}
+ const playTone = () => {try{const C=window.AudioContext||window.webkitAudioContext;if(!C)return;const ctx=new C();const osc=ctx.createOscillator();const gain=ctx.createGain();osc.frequency.value=880;gain.gain.value=0.18;osc.connect(gain);gain.connect(ctx.destination);osc.start();osc.stop(ctx.currentTime+0.45);osc.onended=()=>ctx.close()}catch{/* Sound is optional. */}}
 
  const load = async () => {
   const request=++generation.current
@@ -141,10 +141,10 @@ function Clock({ organizationId, role, sites=[], defaultSiteId='', compact=false
  const reminderLevel=['','Clock out or confirm you are still working','Second clock-out reminder','Supervisor review required'][threshold]
  useEffect(()=>{if(!active||!threshold||!soundEnabled)return
    const key=active.id+':'+threshold
-   if(alerted===key)return
-   setAlerted(key);playTone()
+   if(alerted.current===key)return
+   alerted.current=key;playTone()
 
- },[active?.id,threshold,soundEnabled,alerted])
+ },[active?.id,threshold,soundEnabled])
 
  const change=async(action)=>{
   setBusy(true);setError('');setMessage('')
@@ -159,7 +159,7 @@ function Clock({ organizationId, role, sites=[], defaultSiteId='', compact=false
    }
    const gps=await getGPS()
    setGpsNotice(gps.notice)
-   const {notice,...coords}=gps
+   const coords={p_lat:gps.p_lat,p_lon:gps.p_lon,p_accuracy:gps.p_accuracy}
    const {error:e}=await supabase.rpc(action==='in'?'clock_in_technician_gps':'clock_out_technician_gps',
     action==='in'?{p_org:organizationId,p_site:site||null,p_work_type:type,p_note:note,...coords}:{p_org:organizationId,p_note:note,...coords})
    if(e)throw e
